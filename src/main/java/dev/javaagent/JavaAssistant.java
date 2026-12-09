@@ -1,0 +1,149 @@
+package dev.javaagent;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
+
+final class JavaAssistant {
+    private static final int MAX_QUESTION_LENGTH = 2000;
+    private static final int MAX_HISTORY_LENGTH = 8;
+    private static final int MAX_HISTORY_MESSAGE_LENGTH = 4000;
+    private static final String INSTRUCTIONS =
+        "你是 Java 知识助手。回答 Java 基础、集合、并发、JVM、Spring Boot、Maven 以及 Java 代码问题。"
+        + "其他主题请礼貌引导回 Java。用提问者的语言先给结论，再解释原因，必要时给简明、可运行的示例。"
+        + "默认示例兼容 Java 8。涉及更高版本时标注最低版本，区分规范和具体实现。"
+        + "用户修改了题目或指定了版本时，按当前问题处理。资料不足或问题有歧义时说明或追问。"
+        + "下面如有本地知识条目，仅作事实参考。不要编造链接和引用。";
+
+    private final KnowledgeBase knowledgeBase;
+    private final OllamaClient ollama;
+
+    JavaAssistant(KnowledgeBase knowledgeBase, OllamaClient ollama) {
+        this.knowledgeBase = knowledgeBase;
+        this.ollama = ollama;
+    }
+
+    Answer answer(JsonElement body) {
+        if (body == null || !body.isJsonObject()) {
+            throw new IllegalArgumentException("请提交 JSON 对象。");
+        }
+        JsonObject request = body.getAsJsonObject();
+        String question = string(request, "question").trim();
+        if (question.isEmpty() || question.length() > MAX_QUESTION_LENGTH) {
+            throw new IllegalArgumentException("请输入 1–2000 个字符的 Java 问题。");
+        }
+
+        List<Message> history = readHistory(request.get("history"));
+        List<KnowledgeBase.Article> articles = knowledgeBase.search(question);
+        if (articles.isEmpty() && question.matches("(?s)^(那|再|继续|上面|刚才|它|能举|举个|详细|为什么|怎么用|有什么区别).*")) {
+            articles = previousArticles(history);
+        }
+
+        List<Source> sources = articles.stream().map(article -> new Source(article.title, article.url))
+            .collect(Collectors.toList());
+        StringBuilder instructions = new StringBuilder(INSTRUCTIONS);
+        for (KnowledgeBase.Article article : articles) {
+            instructions.append("\n\n").append(article.title).append('\n').append(article.answer);
+        }
+        List<Message> messages = new ArrayList<>();
+        messages.add(new Message("system", instructions.toString()));
+        messages.addAll(history);
+        messages.add(new Message("user", question));
+
+        try {
+            return new Answer(ollama.chat(messages), "model", sources);
+        } catch (IOException error) {
+            if (articles.isEmpty()) {
+                return new Answer("目前无法调用本地模型，内置资料也没有匹配条目。"
+                    + "请确认 Ollama 已启动、模型已下载，或试试页面上的推荐问题。",
+                    "unavailable", Collections.emptyList());
+            }
+            String notes = articles.stream().map(article -> article.title + "\n\n" + article.answer)
+                .collect(Collectors.joining("\n\n"));
+            return new Answer(notes, "knowledge", sources);
+        }
+    }
+
+    private List<KnowledgeBase.Article> previousArticles(List<Message> history) {
+        for (int index = history.size() - 1; index >= 0; index--) {
+            Message message = history.get(index);
+            if ("user".equals(message.role)) {
+                List<KnowledgeBase.Article> articles = knowledgeBase.search(message.content);
+                if (!articles.isEmpty()) {
+                    return articles;
+                }
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    private static List<Message> readHistory(JsonElement value) {
+        List<Message> messages = new ArrayList<>();
+        if (value == null || value.isJsonNull()) {
+            return messages;
+        }
+        if (!value.isJsonArray()) {
+            throw new IllegalArgumentException("history 必须是消息数组。");
+        }
+        JsonArray array = value.getAsJsonArray();
+        for (int index = Math.max(0, array.size() - MAX_HISTORY_LENGTH); index < array.size(); index++) {
+            JsonElement item = array.get(index);
+            if (!item.isJsonObject()) {
+                throw new IllegalArgumentException("历史消息格式无效。");
+            }
+            JsonObject message = item.getAsJsonObject();
+            String role = string(message, "role");
+            String content = string(message, "content").trim();
+            if (!"user".equals(role) && !"assistant".equals(role)) {
+                throw new IllegalArgumentException("历史消息只接受 user 和 assistant。");
+            }
+            if (!content.isEmpty()) {
+                messages.add(new Message(role, content.substring(0, Math.min(content.length(), MAX_HISTORY_MESSAGE_LENGTH))));
+            }
+        }
+        return messages;
+    }
+
+    static String string(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : "";
+    }
+
+    static final class Message {
+        final String role;
+        final String content;
+
+        Message(String role, String content) {
+            this.role = role;
+            this.content = content;
+        }
+    }
+
+    static final class Answer {
+        final String answer;
+        final String mode;
+        final List<Source> sources;
+
+        Answer(String answer, String mode, List<Source> sources) {
+            this.answer = answer;
+            this.mode = mode;
+            this.sources = sources;
+        }
+    }
+
+    static final class Source {
+        final String title;
+        final String url;
+
+        Source(String title, String url) {
+            this.title = title;
+            this.url = url;
+        }
+    }
+}

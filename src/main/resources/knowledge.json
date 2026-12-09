@@ -1,0 +1,164 @@
+[
+  {
+    "title": "HashMap 的存储与并发",
+    "keywords": [
+      "HashMap",
+      "哈希表",
+      "哈希冲突"
+    ],
+    "answer": "HashMap 根据键的哈希值选择桶，再用 equals 判断键是否相等。Java 8 的常见实现会在满足条件时把冲突较多的桶转换成红黑树。HashMap 支持一个 null 键和多个 null 值，迭代顺序无保证。\n\n多个线程同时修改同一个 Map 时，应按用途选择 ConcurrentHashMap 或外部同步。重写 equals 时要同步重写 hashCode，并避免修改已作为键使用的比较字段。",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/util/HashMap.html"
+  },
+  {
+    "title": "ArrayList 和 LinkedList",
+    "keywords": [
+      "ArrayList",
+      "LinkedList",
+      "数组列表",
+      "链表"
+    ],
+    "answer": "ArrayList 基于可扩容数组，按下标访问通常为 O(1)，中间插入或删除需要移动元素。LinkedList 是双向链表，按下标查找需要遍历。通过迭代器定位后，LinkedList 在附近插入或删除的成本较低。\n\n普通列表场景优先用 ArrayList，作为栈或双端队列时也可以比较 ArrayDeque。两种 List 都需要额外考虑并发修改。",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/util/ArrayList.html"
+  },
+  {
+    "title": "equals、hashCode 和 ==",
+    "keywords": [
+      "equals",
+      "hashCode",
+      "相等性",
+      "=="
+    ],
+    "answer": "对于对象引用，== 判断两个引用是否指向同一对象。equals 描述类型定义的逻辑相等，例如 String 按内容比较。equals 返回 true 的两个对象必须具有相同的 hashCode，反过来则不成立。\n\n先明确哪些字段决定相等，再让 equals 与 hashCode 使用同一组字段。",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/lang/Object.html"
+  },
+  {
+    "title": "线程池的使用与关闭",
+    "keywords": [
+      "线程池",
+      "ExecutorService",
+      "ThreadPoolExecutor",
+      "线程队列",
+      "拒绝策略"
+    ],
+    "answer": "ThreadPoolExecutor 用核心线程数、最大线程数、任务队列和拒绝策略控制任务的执行。常见顺序是先尝试创建核心线程，然后入队。队列满后才尝试扩到最大线程数，仍无法接收则触发拒绝策略。\n\n服务关闭时调用 shutdown() 停止接收新任务，按需用 awaitTermination() 等待已接收的任务。用有界队列时，要按业务决定如何处理拒绝。",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/ThreadPoolExecutor.html"
+  },
+  {
+    "title": "volatile 的可见性与原子性",
+    "keywords": [
+      "volatile",
+      "可见性",
+      "内存屏障",
+      "count++"
+    ],
+    "answer": "对同一 volatile 变量的写入 happens-before 后续读取。它适合发布状态或停止标志，但 count++ 是读、改、写三个步骤，多线程下仍可能丢失更新。\n\n单个计数器可用 AtomicInteger.incrementAndGet()。多个字段共同维护一个业务条件时，可以使用 synchronized 或锁将相关操作放在同一临界区。",
+    "url": "https://docs.oracle.com/javase/specs/jls/se8/html/jls-17.html#jls-17.4.5"
+  },
+  {
+    "title": "synchronized 和锁",
+    "keywords": [
+      "synchronized",
+      "ReentrantLock",
+      "互斥锁",
+      "可重入锁"
+    ],
+    "answer": "synchronized 使用对象监视器实现互斥，同一个线程可以再次进入自己持有的监视器。实例同步方法锁住当前对象，静态同步方法锁住对应的 Class 对象。\n\nReentrantLock 支持 tryLock() 等额外选项。加锁后应在 finally 中调用 unlock()，让异常路径也能释放锁。",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/locks/ReentrantLock.html"
+  },
+  {
+    "title": "JVM 运行时数据区域",
+    "keywords": [
+      "JVM",
+      "方法区",
+      "虚拟机栈",
+      "Java堆",
+      "元空间"
+    ],
+    "answer": "JVM 规范定义了堆、方法区、运行时常量池、Java 虚拟机栈、程序计数器等区域。堆由线程共享，线程有各自的栈，方法调用会创建栈帧。\n\n方法区属于规范概念，HotSpot 在 Java 8 中使用元空间存储类元数据。分析问题时先区分堆耗尽、元空间耗尽和线程栈溢出。",
+    "url": "https://docs.oracle.com/javase/specs/jvms/se8/html/jvms-2.html#jvms-2.5"
+  },
+  {
+    "title": "GC 的可达性与排查",
+    "keywords": [
+      "GC",
+      "垃圾回收",
+      "可达性",
+      "内存泄漏",
+      "FullGC",
+      "垃圾收集"
+    ],
+    "answer": "常见 JVM 通过从 GC Roots 出发的可达性分析，判断哪些对象仍然可能被使用。对象即使业务上已经不用，只要还能从根访问到，也可能一直占用内存。\n\n排查时结合 GC 日志，观察回收后的堆占用和停顿，再用堆转储定位持有大量对象的引用链。收集器和 JVM 版本会影响日志参数与行为。",
+    "url": "https://docs.oracle.com/javase/8/docs/technotes/guides/vm/gctuning/"
+  },
+  {
+    "title": "Java 8 Stream 的用法",
+    "keywords": [
+      "Stream",
+      "流式处理",
+      "flatMap",
+      "Collectors",
+      "Lambda"
+    ],
+    "answer": "Stream 通过 map、filter 等中间操作描述处理流程，通过 collect、count、forEach 等终止操作触发计算。流是一次性的，执行终止操作后需要创建新流才能再次处理。\n\nJava 8 示例\n\n```java\nimport java.util.Arrays;\nimport java.util.List;\nimport java.util.stream.Collectors;\n\npublic class StreamExample {\n    public static void main(String[] args) {\n        List<String> names = Arrays.asList(\"Tom\", \"Ada\", \"Alice\");\n        List<String> result = names.stream()\n            .filter(name -> name.startsWith(\"A\"))\n            .collect(Collectors.toList());\n        System.out.println(result); // [Ada, Alice]\n    }\n}\n```",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/util/stream/Stream.html"
+  },
+  {
+    "title": "Spring 声明式事务",
+    "keywords": [
+      "Transactional",
+      "事务",
+      "事务失效",
+      "事务回滚",
+      "自调用"
+    ],
+    "answer": "Spring 默认用代理应用 @Transactional。同一个 Bean 内部通过 this 调用另一个事务方法，通常不会经过代理，因此该调用不会应用被调用方法上单独声明的事务设置。\n\n默认情况下，RuntimeException 和 Error 会触发回滚。需要让特定受检异常触发回滚时，可以设置 rollbackFor。排查时确认调用经过代理、异常是否向外传播、实际使用的是哪个事务管理器。",
+    "url": "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html"
+  },
+  {
+    "title": "Spring Boot 自动配置",
+    "keywords": [
+      "Spring Boot",
+      "自动配置",
+      "SpringBootApplication",
+      "EnableAutoConfiguration"
+    ],
+    "answer": "Spring Boot 根据类路径依赖、配置属性和已注册的 Bean 等条件选择自动配置。常见的自动配置会在应用已经提供相应 Bean 时退让。\n\n排查某个配置为什么没有生效，可以开启 debug 查看条件评估报告，逐项确认依赖、配置和 Bean 条件。",
+    "url": "https://docs.spring.io/spring-boot/reference/using/auto-configuration.html"
+  },
+  {
+    "title": "Maven 依赖冲突",
+    "keywords": [
+      "Maven",
+      "依赖冲突",
+      "dependency:tree",
+      "dependencyManagement",
+      "传递依赖"
+    ],
+    "answer": "Maven 解析传递依赖时通常采用最近定义优先。同深度的冲突版本按声明顺序选择。用 mvn dependency:tree 查看依赖路径，再通过 dependencyManagement 管理版本，必要时排除某一条传递依赖。\n\n可先用 mvn dependency:tree -Dincludes=groupId:artifactId 聚焦到发生冲突的依赖。",
+    "url": "https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html"
+  },
+  {
+    "title": "Java 异常与资源关闭",
+    "keywords": [
+      "异常",
+      "trycatch",
+      "try-with-resources",
+      "受检异常",
+      "finally",
+      "AutoCloseable"
+    ],
+    "answer": "受检异常通常需要捕获或在方法签名中声明。RuntimeException 及其子类属于非受检异常。捕获异常时优先捕获能实际处理的类型，并保留原始异常信息。\n\ntry-with-resources 会在退出代码块时关闭实现了 AutoCloseable 的资源。主体和关闭同时失败时，关闭异常可通过 getSuppressed() 获取。",
+    "url": "https://docs.oracle.com/javase/tutorial/essential/exceptions/tryResourceClose.html"
+  },
+  {
+    "title": "Comparable 和 Comparator",
+    "keywords": [
+      "Comparable",
+      "Comparator",
+      "比较器",
+      "自定义排序"
+    ],
+    "answer": "Comparable 由对象自身定义自然排序，通过 compareTo 返回负数、零或正数。Comparator 把比较规则放在外部，可以为同一种对象提供多种排序方式。\n\nJava 8 可以用 Comparator.comparing(对象::取值).thenComparing(对象::取另一值) 组合条件。比较整数时可用 Integer.compare，避免直接相减产生溢出。",
+    "url": "https://docs.oracle.com/javase/8/docs/api/java/util/Comparator.html"
+  }
+]

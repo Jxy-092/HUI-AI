@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Java 知识助手</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+</head>
+<body>
+    <div class="layout">
+        <aside class="sidebar" aria-label="会话与主题">
+            <div class="brand"><span class="brand-icon" aria-hidden="true">J</span><span>Java 知识助手</span></div>
+            <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">＋</span> 新对话</button>
+            <nav class="topics" aria-label="常用主题">
+                <h2>常用主题</h2>
+                <button type="button" data-question="Java 8 中 HashMap 如何处理哈希冲突？">集合与数据结构</button>
+                <button type="button" data-question="Java 线程池的任务什么时候入队，什么时候创建新线程？">并发与线程池</button>
+                <button type="button" data-question="JVM 的堆、栈和元空间各存放什么？">JVM 与内存</button>
+                <button type="button" data-question="Spring @Transactional 自调用为什么可能失效？">Spring 与事务</button>
+                <button type="button" data-question="怎么排查 Maven 传递依赖的版本冲突？">Maven 与依赖管理</button>
+            </nav>
+            <button class="connection" id="connection" type="button" data-state="checking" title="点击重新检查模型连接">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span><strong id="connection-label">正在检查模型</strong><small id="model-name">Ollama</small></span>
+            </button>
+        </aside>
+        <main class="workspace">
+            <div class="mobile-bar"><span>Java 知识助手</span><button id="mobile-reset" type="button">新对话</button></div>
+            <section class="conversation" aria-label="聊天内容">
+                <div id="welcome" class="welcome">
+                    <h1>今天想学点什么？</h1>
+                    <p>提问 Java 原理、贴一段代码，或者从下面挑一个知识点开始。</p>
+                    <div class="suggestions">
+                        <button type="button" data-question="ArrayList 和 LinkedList 有什么区别？"><strong>ArrayList 和 LinkedList</strong><span>比较查询、插入和删除的开销</span></button>
+                        <button type="button" data-question="为什么 volatile 不能保证 count++ 的原子性？"><strong>volatile 与原子性</strong><span>理解多线程计数为什么会丢失更新</span></button>
+                        <button type="button" data-question="Java 8 怎么用 Stream 过滤列表？给我一个例子。"><strong>Java 8 Stream</strong><span>用可运行的例子理解过滤和收集</span></button>
+                        <button type="button" data-question="Spring @Transactional 在什么情况下会失效？"><strong>Spring 事务失效</strong><span>从代理、异常和事务配置入手排查</span></button>
+                    </div>
+                </div>
+                <div id="messages" class="messages" role="log" aria-live="polite" aria-label="对话消息"></div>
+            </section>
+            <form id="chat-form" class="composer">
+                <label class="sr-only" for="question">Java 问题</label>
+                <textarea id="question" name="question" rows="2" maxlength="2000" placeholder="输入你的 Java 问题…" required></textarea>
+                <div class="composer-footer">
+                    <span id="form-status" role="status">Enter 发送 · Shift + Enter 换行</span>
+                    <button id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>
+                </div>
+            </form>
+        </main>
+    </div>
+</body>
+</html>
