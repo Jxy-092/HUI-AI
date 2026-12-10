@@ -6,13 +6,20 @@
     <meta name="color-scheme" content="light">
     <title>Java 知识助手</title>
     <link rel="stylesheet" href="/styles.css">
+    <script src="/conversation-store.js" defer></script>
     <script src="/app.js" defer></script>
 </head>
 <body>
     <div class="layout">
+        <div class="mobile-bar"><span>Java 知识助手</span><button id="mobile-reset" type="button">新对话</button></div>
         <aside class="sidebar" aria-label="会话与主题">
             <div class="brand"><span class="brand-icon" aria-hidden="true">J</span><span>Java 知识助手</span></div>
             <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">＋</span> 新对话</button>
+            <details class="conversation-history" id="conversation-history" open>
+                <summary>历史对话</summary>
+                <p id="history-empty">暂无历史对话</p>
+                <ol id="history-list" aria-label="已保存的对话"></ol>
+            </details>
             <nav class="topics" id="java-topics" aria-label="常用主题">
                 <h2>常用主题</h2>
                 <button type="button" data-question="Java 8 中 HashMap 如何处理哈希冲突？">集合与数据结构</button>
@@ -27,7 +34,6 @@
             </button>
         </aside>
         <main class="workspace">
-            <div class="mobile-bar"><span>Java 知识助手</span><button id="mobile-reset" type="button">新对话</button></div>
             <section class="conversation" aria-label="聊天内容">
                 <div id="java-chat">
                     <div id="welcome" class="welcome">
@@ -57,6 +63,7 @@
                 </div>
                 <label id="question-label" class="sr-only" for="question">Java 问题</label>
                 <textarea id="question" name="question" rows="2" maxlength="2000" placeholder="输入你的 Java 问题…" required></textarea>
+                <p id="storage-warning" class="storage-warning" role="status" hidden>浏览器无法保存部分对话，这些消息只保留在当前页面。</p>
                 <div class="composer-footer">
                     <span id="form-status" role="status">Enter 发送 · Shift + Enter 换行</span>
                     <button id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>

@@ -85,6 +85,7 @@ public final class Main {
         Map<String, String> assets = new LinkedHashMap<>();
         assets.put("/", "index.html");
         assets.put("/styles.css", "styles.css");
+        assets.put("/conversation-store.js", "conversation-store.js");
         assets.put("/app.js", "app.js");
         server.createContext("/", exchange -> {
             try {

@@ -20,6 +20,15 @@ button:disabled { cursor: wait; opacity: .55; }
 .brand-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .55rem; background: #9582f2; color: #1f153c; font: 800 1.05rem ui-monospace, monospace; }
 .new-chat { border: 1px solid #4d4970; background: #292344; color: #faf8ff; padding: .72rem .9rem; border-radius: .6rem; text-align: left; }
 .new-chat:hover, .connection:hover, .topics button:hover { background: #2b3049; }
+.conversation-history { margin-top: 1.25rem; min-width: 0; }
+.conversation-history summary { padding: .4rem .65rem; color: #e8e9f5; font-size: .85rem; cursor: pointer; }
+.conversation-history p { margin: .35rem .65rem; color: #b4b8cc; font-size: .77rem; }
+.conversation-history ol { max-height: 28vh; overflow: auto; list-style: none; padding: 0 .15rem; margin: .3rem 0; }
+.conversation-history button { display: block; width: 100%; padding: .45rem .5rem; border: 1px solid transparent; border-radius: .5rem; text-align: left; background: transparent; color: #f3f2f9; }
+.conversation-history button:hover, .conversation-history button[aria-current="true"] { border-color: #57537a; background: #2b3049; }
+.history-title, .history-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-title { font-size: .82rem; }
+.history-meta { margin-top: .24rem; color: #b4b8cc; font-size: .7rem; }
 .topics { margin-top: 2rem; }
 .topics h2 { margin: 0 0 .55rem .7rem; color: #b4b8cc; font-size: .8rem; font-weight: 600; }
 .topics button { display: block; width: 100%; text-align: left; padding: .68rem .7rem; border: 0; border-radius: .5rem; color: #e8e9f5; background: transparent; font-size: .89rem; }
@@ -61,6 +70,7 @@ h1 { font-size: clamp(1.9rem, 4.4vw, 3.45rem); letter-spacing: -.055em; margin: 
 .composer textarea { resize: vertical; display: block; width: 100%; min-height: 3.1rem; max-height: 30vh; border: none; border-radius: .25rem; padding: .4rem; background: #fff; color: inherit; line-height: 1.5; }
 .composer-footer { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .45rem .1rem 0 .4rem; }
 .composer-footer span { font-size: .76rem; color: var(--muted); }
+.storage-warning { margin: .45rem .4rem 0; color: #8a3443; font-size: .78rem; }
 .composer-footer button, .mobile-bar button { border: 0; border-radius: .5rem; padding: .57rem .85rem; background: var(--accent); color: #fff; font-size: .85rem; white-space: nowrap; }
 .composer-footer button span { color: inherit; margin-left: .2rem; }
 .composer-footer button:hover, .mobile-bar button:hover { background: #453291; }
@@ -68,7 +78,10 @@ h1 { font-size: clamp(1.9rem, 4.4vw, 3.45rem); letter-spacing: -.055em; margin: 
 
 @media (max-width: 735px) {
     .layout { display: block; }
-    .sidebar { display: none; }
+    .sidebar { position: static; display: block; min-height: 0; padding: .35rem 1rem; }
+    .sidebar .brand, .sidebar .new-chat, .sidebar .topics, .sidebar .connection { display: none; }
+    .conversation-history { margin: 0; }
+    .conversation-history ol { max-height: 25vh; }
     .mobile-bar { display: flex; justify-content: space-between; align-items: center; padding: .85rem 1rem; border-bottom: 1px solid var(--line); font-weight: 750; }
     .conversation { padding-top: 1.25rem; }
     .welcome { margin-top: 1.1rem; }

@@ -9,16 +9,24 @@ const topics = document.querySelector("#java-topics");
 const connection = document.querySelector("#connection");
 const connectionLabel = document.querySelector("#connection-label");
 const modelName = document.querySelector("#model-name");
+const historyPanel = document.querySelector("#conversation-history");
+const historyList = document.querySelector("#history-list");
+const historyEmpty = document.querySelector("#history-empty");
+const storageWarning = document.querySelector("#storage-warning");
+const mobile = window.matchMedia("(max-width: 735px)");
 const assistantButtons = [...document.querySelectorAll("[data-assistant]")];
 const controls = [...assistantButtons, ...document.querySelectorAll("[data-question], #new-chat, #mobile-reset")];
 const sessions = {};
 for (const button of assistantButtons) {
     const type = button.dataset.assistant;
     const panel = document.getElementById(type + "-chat");
-    sessions[type] = {panel, welcome: panel.querySelector(".welcome"), messages: panel.querySelector(".messages"), history: [], draft: ""};
+    sessions[type] = {panel, welcome: panel.querySelector(".welcome"), messages: panel.querySelector(".messages"), id: null, draft: ""};
 }
 let assistantType = "java";
 let pending = false;
+const selectionKey = "java-agent.active-chats.v1";
+const historyDateFormat = new Intl.DateTimeFormat("zh-CN", {year: "numeric", month: "numeric", day: "numeric"});
+const assistantLabels = {java: "Java 助手", general: "通用助手"};
 
 function addMessage(container, role, label, content, sources = []) {
     const article = document.createElement("article");
@@ -46,7 +54,7 @@ function addMessage(container, role, label, content, sources = []) {
         links.className = "references";
         links.append("参考资料");
         for (const source of sources) {
-            if (!/^https:\/\//.test(source.url)) continue;
+            if (!source || !/^https:\/\//.test(source.url)) continue;
             const link = document.createElement("a");
             link.href = source.url;
             link.textContent = source.title;
@@ -80,6 +88,7 @@ function setPending(value) {
     pending = value;
     send.disabled = value;
     controls.forEach(control => { control.disabled = value; });
+    historyList.querySelectorAll("button").forEach(button => { button.disabled = value; });
     status.textContent = value ? "正在回答…" : "Enter 发送 · Shift + Enter 换行";
 }
 
@@ -87,20 +96,89 @@ function scrollToLatest() {
     window.scrollTo(0, document.documentElement.scrollHeight);
 }
 
+function renderHistory() {
+    const conversations = conversationStore.list();
+    const focusedId = historyList.contains(document.activeElement) ? document.activeElement.dataset.conversation : null;
+    historyList.replaceChildren();
+    historyEmpty.hidden = conversations.length > 0;
+    for (const conversation of conversations) {
+        const first = conversation.turns[0];
+        const last = conversation.turns.at(-1);
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.disabled = pending;
+        button.dataset.conversation = conversation.id;
+        if (conversation.id === sessions[assistantType].id) button.setAttribute("aria-current", "true");
+        const title = document.createElement("span");
+        title.className = "history-title";
+        title.textContent = first.question.replace(/\s+/g, " ").trim();
+        const meta = document.createElement("span");
+        meta.className = "history-meta";
+        meta.textContent = assistantLabels[conversation.type] + " · " + historyDateFormat.format(last.time);
+        button.append(title, meta);
+        row.append(button);
+        historyList.append(row);
+        if (conversation.id === focusedId && !pending) button.focus({preventScroll: true});
+    }
+}
+
+function addReply(messages, reply) {
+    const article = addMessage(messages, reply.role, reply.label, reply.content, reply.sources || []);
+    if (reply.modelError) {
+        const details = document.createElement("p");
+        details.className = "model-error";
+        details.textContent = reply.modelError;
+        article.append(details);
+    }
+    return article;
+}
+
+function renderConversation() {
+    const session = sessions[assistantType];
+    const turns = conversationStore.get(session.id)?.turns || [];
+    session.messages.replaceChildren();
+    session.welcome.hidden = turns.length > 0;
+    for (const turn of turns) {
+        addMessage(session.messages, "user", "你", turn.question);
+        if (turn.reply) addReply(session.messages, turn.reply);
+    }
+}
+
+function saveSelection() {
+    try {
+        sessionStorage.setItem(selectionKey, JSON.stringify({type: assistantType, java: sessions.java.id, general: sessions.general.id}));
+    } catch {
+        // History entries can still be opened manually.
+    }
+}
+
 async function ask(question) {
     if (pending || !question) return;
     const type = assistantType;
-    const {welcome, messages, history} = sessions[type];
+    const session = sessions[type];
+    const {welcome, messages} = session;
+    const turns = conversationStore.get(session.id)?.turns || [];
+    const history = turns.filter(turn => turn.reply?.includeInContext).slice(-4).flatMap(turn => [
+        {role: "user", content: turn.question},
+        {role: "assistant", content: turn.reply.content.slice(0, 4000)}
+    ]);
+    if (!session.id) session.id = crypto.randomUUID();
+    const turn = {id: crypto.randomUUID(), conversationId: session.id, type, time: Date.now(), question, reply: null};
     welcome.hidden = true;
     addMessage(messages, "user", "你", question);
     input.value = "";
     setPending(true);
+    const questionSaved = conversationStore.save(turn);
+    storageWarning.hidden = storageWarning.hidden && questionSaved;
+    saveSelection();
+    renderHistory();
     scrollToLatest();
     try {
         const response = await fetch("/api/chat", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({question, assistantType: type, history: history.slice(-8)})
+            body: JSON.stringify({question, assistantType: type, history})
         });
         const reply = await response.json();
         if (!response.ok) throw new Error(reply.error || "请求失败，请重试。");
@@ -110,18 +188,11 @@ async function ask(question) {
             knowledge: "内置知识条目",
             unavailable: "模型回答失败"
         };
-        const article = addMessage(messages, "assistant", mode[reply.mode] || modelLabel, reply.answer, reply.sources);
-        if (reply.modelError) {
-            const details = document.createElement("p");
-            details.className = "model-error";
-            details.textContent = reply.modelError;
-            article.append(details);
-        }
+        turn.reply = {role: "assistant", label: mode[reply.mode] || modelLabel, content: reply.answer,
+            sources: reply.sources, modelError: reply.modelError, includeInContext: reply.mode !== "unavailable"};
+        const article = addReply(messages, turn.reply);
         if (reply.mode === "unavailable") {
             if (!input.value.trim()) input.value = question;
-        } else {
-            history.push({role: "user", content: question}, {role: "assistant", content: reply.answer.slice(0, 4000)});
-            if (history.length > 8) history.splice(0, history.length - 8);
         }
         if (article.getBoundingClientRect().height > window.innerHeight / 2) {
             article.scrollIntoView({block: "start"});
@@ -129,22 +200,21 @@ async function ask(question) {
             scrollToLatest();
         }
     } catch (error) {
-        addMessage(messages, "error", "回答失败", error.message || "请检查服务后重试。");
+        turn.reply = {role: "error", label: "回答失败", content: error.message || "请检查服务后重试。"};
+        addReply(messages, turn.reply);
         if (!input.value.trim()) input.value = question;
         scrollToLatest();
     } finally {
+        const replySaved = conversationStore.save(turn);
+        storageWarning.hidden = storageWarning.hidden && replySaved;
         setPending(false);
     }
 }
 
-function switchAssistant(type) {
-    if (type === assistantType || pending) return;
-    const previous = sessions[assistantType];
-    previous.draft = input.value;
-    previous.panel.hidden = true;
+function showAssistant(type) {
     assistantType = type;
     const session = sessions[type];
-    session.panel.hidden = false;
+    for (const [key, item] of Object.entries(sessions)) item.panel.hidden = key !== type;
     assistantButtons.forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.assistant === type));
     });
@@ -153,6 +223,9 @@ function switchAssistant(type) {
     questionLabel.textContent = javaMode ? "Java 问题" : "通用问题";
     input.placeholder = javaMode ? "输入你的 Java 问题…" : "输入你的问题…";
     input.value = session.draft;
+    renderConversation();
+    renderHistory();
+    saveSelection();
     if (session.messages.childElementCount) {
         scrollToLatest();
     } else {
@@ -160,16 +233,37 @@ function switchAssistant(type) {
     }
 }
 
+function switchAssistant(type) {
+    if (type === assistantType || pending) return;
+    sessions[assistantType].draft = input.value;
+    showAssistant(type);
+}
+
 function reset() {
     const session = sessions[assistantType];
-    session.history.length = 0;
-    session.messages.replaceChildren();
-    session.welcome.hidden = false;
+    session.id = null;
     session.draft = "";
-    input.value = "";
+    showAssistant(assistantType);
     input.focus();
-    window.scrollTo(0, 0);
 }
+
+historyList.addEventListener("click", event => {
+    const button = event.target.closest("[data-conversation]");
+    if (!button || pending) return;
+    const conversation = conversationStore.get(button.dataset.conversation);
+    if (!conversation) return;
+    sessions[assistantType].draft = input.value;
+    const session = sessions[conversation.type];
+    if (session.id !== conversation.id) session.draft = "";
+    session.id = conversation.id;
+    if (mobile.matches) historyPanel.open = false;
+    showAssistant(conversation.type);
+});
+
+conversationStore.onChange(id => {
+    renderHistory();
+    if (sessions[assistantType].id === id) renderConversation();
+});
 
 form.addEventListener("submit", event => {
     event.preventDefault();
@@ -193,4 +287,15 @@ controls.forEach(button => button.addEventListener("click", () => {
     }
 }));
 connection.addEventListener("click", refreshConnection);
+historyPanel.open = !mobile.matches;
+try {
+    const selection = JSON.parse(sessionStorage.getItem(selectionKey));
+    for (const type of Object.keys(sessions)) {
+        if (conversationStore.get(selection?.[type])?.type === type) sessions[type].id = selection[type];
+    }
+    if (selection?.type === "general") assistantType = "general";
+} catch {
+    // The history list remains available when there is no saved selection.
+}
+showAssistant(assistantType);
 refreshConnection();
