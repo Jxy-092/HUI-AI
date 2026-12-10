@@ -47,10 +47,23 @@
     </select>
 
     <select id="recentSuccessfulTurns" resultMap="turnResult">
-        SELECT id, question, reply, created_at
-        FROM agent_turn
-        WHERE conversation_id = #{id} AND include_in_context = 1
-        ORDER BY created_at DESC, id DESC
+        SELECT t.id, t.question, t.created_at,
+            COALESCE(
+                (SELECT r.reply FROM agent_answer_revision r
+                 WHERE r.conversation_id = t.conversation_id AND r.turn_id = t.id AND r.include_in_context = 1
+                 ORDER BY r.revision_no DESC LIMIT 1),
+                CASE WHEN t.include_in_context = 1 THEN t.reply ELSE NULL END
+            ) AS reply
+        FROM agent_turn t
+        WHERE t.conversation_id = #{id}
+            AND (t.include_in_context = 1 OR EXISTS (
+                SELECT 1 FROM agent_answer_revision r
+                WHERE r.conversation_id = t.conversation_id AND r.turn_id = t.id AND r.include_in_context = 1
+            ))
+        <if test="before != null">
+            AND (t.created_at &lt; #{before.time} OR (t.created_at = #{before.time} AND t.id &lt; #{before.id}))
+        </if>
+        ORDER BY t.created_at DESC, t.id DESC
         LIMIT 4
     </select>
 

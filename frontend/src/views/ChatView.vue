@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { consume, json, request } from "../api.js";
 import { readLegacyConversations } from "../conversation-store.js";
 import ChatMessage from "../components/ChatMessage.vue";
+import ConversationAnswer from "../components/ConversationAnswer.vue";
 import ConversationSidebar from "../components/ConversationSidebar.vue";
 
 const props = defineProps({
@@ -140,54 +141,85 @@ function fillQuestion(question) {
     questionInput.value?.focus();
 }
 
-async function ask() {
-    const session = current.value;
-    const question = session.draft.trim();
+function applyFeedback(turn, version, value) {
+    const answer = version === 1 ? turn : turn.revisions?.find(revision => revision.version === version);
+    if (answer) answer.feedback = value;
+}
+
+function updateRevision(turn, version, reply, time) {
+    const revisions = turn.revisions ||= [];
+    const existing = revisions.find(item => item.version === version);
+    if (existing) {
+        existing.reply = reply;
+    } else {
+        revisions.push({version, reply, time});
+        revisions.sort((first, second) => first.version - second.version);
+    }
+}
+
+function ask() {
+    return generate(current.value.draft.trim());
+}
+
+function retry(turn) {
+    return generate(turn.question, turn);
+}
+
+async function generate(question, original = null) {
     if (status.value || !question) return;
+    const session = current.value;
     const requestId = crypto.randomUUID();
     let finished = false;
-    let stored = false;
+    let streamedTurn = null;
 
-    live.value = {question, id: requestId, text: "", started: false};
-    session.draft = "";
+    live.value = {question, id: original?.id || requestId, text: "", started: Boolean(original)};
+    if (!original) session.draft = "";
     notice.value = null;
-    status.value = "正在回答…";
-    scrollToLatest(true);
+    status.value = original ? "正在重新生成…" : "正在回答…";
+    if (!original) scrollToLatest(true);
+
+    const path = original ? "/api/conversations/" + session.id + "/turns/" + original.id + "/retry" : "/api/chat";
+    const body = original ? {requestId} : {question, assistantType: activeType.value, conversationId: session.id, requestId};
     try {
-        const response = await request("/api/chat", {
-            question, assistantType: activeType.value, conversationId: session.id, requestId
-        }, props.account.username);
+        const response = await request(path, body, props.account.username);
         await consume(response, event => {
             if (event.type === "start") {
                 live.value.started = true;
+                streamedTurn = event.turn;
                 session.id = event.conversation.id;
-                session.turns.push(event.turn);
-                stored = true;
+                if (!original) session.turns.push(event.turn);
                 rememberSelection();
             } else if (event.type === "delta") {
                 live.value.text += event.content;
-            } else if (event.type === "done") {
+            } else if (event.type === "done" || event.type === "error") {
                 finished = true;
-                session.turns[session.turns.length - 1] = event.turn;
-            } else if (event.type === "error") {
-                finished = true;
-                session.turns[session.turns.length - 1].reply = event.answer || null;
-                notice.value = {message: event.message, error: true};
+                if (event.type === "error") notice.value = {message: event.message, error: true};
+                const turn = event.turn || {...streamedTurn, reply: event.answer || null};
+                if (original) {
+                    updateRevision(original, turn.version, turn.reply, turn.time);
+                } else {
+                    session.turns[session.turns.length - 1] = turn;
+                    if (turn.reply?.mode === "unavailable" && !session.draft.trim()) session.draft = question;
+                }
             }
-            scrollToLatest();
+            if (!original) scrollToLatest();
         });
         if (!finished) throw new Error("连接中断，可以从历史对话重新打开这条消息。");
-        if (session.turns.at(-1)?.reply?.mode === "unavailable" && !session.draft.trim()) session.draft = question;
     } catch (error) {
-        if (stored && live.value.text) {
-            session.turns.at(-1).reply = {answer: live.value.text, mode: "unavailable", sources: []};
+        if (streamedTurn && live.value.text) {
+            const partial = {answer: live.value.text, mode: "unavailable", sources: []};
+            if (original) {
+                updateRevision(original, streamedTurn.version, partial, streamedTurn.time);
+            } else {
+                session.turns.at(-1).reply = partial;
+            }
         }
-        if (!session.draft.trim()) session.draft = question;
+        if (!original && !session.draft.trim()) session.draft = question;
         handleError(error);
     } finally {
         live.value = null;
         try {
-            if (stored) await refreshHistory();
+            if (streamedTurn) await refreshHistory();
         } catch (error) {
             handleError(error);
         }
@@ -273,11 +305,15 @@ function handleEnter(event) {
                     <div class="messages" role="log" aria-live="polite" aria-label="对话消息">
                         <template v-for="turn in current.turns" :key="turn.id">
                             <ChatMessage :question="turn.question" />
-                            <ChatMessage v-if="turn.reply || turn.id !== live?.id" :type="activeType" :reply="turn.reply" />
+                            <ConversationAnswer :turn="turn" :type="activeType" :conversation-id="current.id"
+                                :username="account.username" :live="live?.id === turn.id ? live : null" :disabled="Boolean(status)"
+                                @retry="retry(turn)" @feedback="(version, value) => applyFeedback(turn, version, value)"
+                                @error="handleError" />
                         </template>
-                        <ChatMessage v-if="live && !live.started" :question="live.question" />
-                        <ChatMessage v-if="live && !current.turns.some(turn => turn.id === live.id && turn.reply)"
-                            :type="activeType" :text="live.text" streaming />
+                        <template v-if="live && !live.started">
+                            <ChatMessage :question="live.question" />
+                            <ChatMessage :type="activeType" :text="live.text" streaming />
+                        </template>
                     </div>
                 </div>
             </section>

@@ -156,3 +156,38 @@ h1, h2, p { margin: 0; }
     .connection #connection-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .suggestions { grid-template-columns: 1fr; }
 }
+
+.answer-block { display: grid; gap: .35rem; min-width: 0; }
+.answer-actions, .answer-versions { display: flex; align-items: center; flex-wrap: wrap; gap: .28rem; padding-inline: .25rem; }
+.answer-actions button, .answer-versions button, .dialog-actions button:not(.primary) {
+    border: 1px solid transparent; border-radius: .42rem; padding: .32rem .46rem;
+    background: transparent; color: var(--muted); font-size: .77rem; line-height: 1.4;
+}
+.answer-actions button:hover, .answer-versions button:hover, .dialog-actions button:not(.primary):hover {
+    background: var(--surface); border-color: var(--edge); color: var(--accent);
+}
+.answer-actions button[aria-pressed="true"] { color: var(--accent); background: var(--tint); font-weight: 740; }
+.answer-action-notice, .answer-versions span { color: var(--muted); font-size: .75rem; }
+.answer-action-notice { margin-left: .25rem; }
+.answer-dialog {
+    width: min(calc(100% - 1.5rem), 27rem); max-height: 86vh; padding: 1.25rem; border: 1px solid var(--edge);
+    border-radius: .85rem; background: var(--surface); color: inherit; box-shadow: 0 1.3rem 4rem #172f233c;
+}
+.answer-dialog::backdrop { background: #182b2360; }
+.answer-dialog form, .dialog-body, .answer-dialog label { display: grid; gap: .65rem; }
+.answer-dialog h2 { font-size: 1.12rem; }
+.answer-dialog p { color: var(--muted); line-height: 1.55; font-size: .84rem; }
+.answer-dialog p.form-error { color: var(--error); }
+.answer-dialog label { gap: .3rem; font-size: .83rem; }
+.answer-dialog input, .answer-dialog select, .answer-dialog textarea {
+    width: 100%; padding: .55rem; border: 1px solid var(--edge); border-radius: .5rem; color: inherit;
+    background: #fcfdfa; font: inherit;
+}
+.answer-dialog textarea { resize: vertical; }
+.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .35rem; margin-top: .25rem; }
+.dialog-actions .primary { font-size: .83rem; }
+.clipboard-buffer { position: fixed; left: -9999px; top: 0; }
+.shared-view { width: min(100% - 2rem, 48rem); margin: 0 auto; padding: 2rem 0; }
+.shared-view header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: 1.1rem; }
+.shared-view h1 { font-size: 1.6rem; }
+.shared-view a { color: var(--accent); }

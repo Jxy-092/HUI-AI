@@ -73,4 +73,14 @@ npm run dev
 
 如需迁移旧浏览器记录，使用原浏览器和原访问地址登录，在侧栏选择「导入浏览器中的旧对话」。同一账号重复导入不会创建副本。
 
+## 回答操作
+
+- 点赞、评价和文字反馈按回答版本保存。点击已选中的点赞可取消。
+- 重新生成沿用原问题，用流式响应返回新版本。版本切换可查看之前的回答。后续提问使用每条历史消息最近的可用回答作为上下文。
+- 复制将所选回答的原始文本放入剪贴板。分享可生成和撤销链接，持有链接的人只可查看该条问题和对应的回答。跨设备分享需要对方能访问该应用的地址。
+
+升级时，默认由后端创建 `agent_answer_revision`、`agent_answer_feedback` 和 `agent_answer_share`。如果设置了 `MYSQL_INITIALIZE=false`，先在已有数据库上执行 [schema.sql](backend/src/main/resources/db/schema.sql)。
+
 `POST /api/chat` 使用 NDJSON，事件包括 `start`、`delta`、`done` 和 `error`。服务端从当前用户的会话中读取最近四轮成功问答作为上下文。
+
+`POST /api/conversations/{id}/turns/{turnId}/retry` 使用同样的 NDJSON 事件，请求体包含 UUID 格式的 `requestId`。响应的 `turn.version` 标识回答版本，原始回答为版本 1。

@@ -18,7 +18,7 @@ public interface ConversationMapper {
 
     ConversationTurn findTurn(@Param("id") String id, @Param("turnId") String turnId);
 
-    List<ConversationTurn> recentSuccessfulTurns(@Param("id") String id);
+    List<ConversationTurn> recentSuccessfulTurns(@Param("id") String id, @Param("before") ConversationTurn before);
 
     int insertConversation(@Param("item") Conversation conversation, @Param("userId") long userId, @Param("legacyId") String legacyId);
 

@@ -1,10 +1,9 @@
-export async function request(path, body, username) {
+export async function request(path, body, username, method = body === undefined ? "GET" : "POST") {
     const headers = {};
     if (username) headers["X-Assistant-Account"] = username;
-    const options = {headers};
+    const options = {headers, method};
     if (body !== undefined) {
         headers["Content-Type"] = "application/json";
-        options.method = "POST";
         options.body = JSON.stringify(body);
     }
     const response = await fetch(path, options);
@@ -17,8 +16,8 @@ export async function request(path, body, username) {
     return response;
 }
 
-export async function json(path, body, username) {
-    const response = await request(path, body, username);
+export async function json(path, body, username, method) {
+    const response = await request(path, body, username, method);
     return response.json();
 }
 

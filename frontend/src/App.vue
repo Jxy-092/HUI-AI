@@ -3,12 +3,14 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { json } from "./api.js";
 import AuthView from "./views/AuthView.vue";
 import ChatView from "./views/ChatView.vue";
+import ShareView from "./views/ShareView.vue";
 
+const shareToken = new URLSearchParams(window.location.search).get("share");
 const account = ref(null);
 const booting = ref(true);
 const loginError = ref("");
 const config = ref({model: "", registrationEnabled: false, state: "checking"});
-const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("java-agent-auth") : null;
+const channel = shareToken === null && typeof BroadcastChannel === "function" ? new BroadcastChannel("java-agent-auth") : null;
 
 async function refreshModel() {
     config.value = {...config.value, state: "checking"};
@@ -37,6 +39,7 @@ function expired(error) {
 }
 
 onMounted(async () => {
+    if (shareToken !== null) return;
     if (channel) channel.onmessage = () => window.location.reload();
     refreshModel();
     try {
@@ -52,7 +55,8 @@ onBeforeUnmount(() => channel?.close());
 </script>
 
 <template>
-    <div v-if="booting" class="boot-state" role="status">正在打开 Java 知识助手…</div>
+    <ShareView v-if="shareToken !== null" :token="shareToken" />
+    <div v-else-if="booting" class="boot-state" role="status">正在打开 Java 知识助手…</div>
     <ChatView v-else-if="account" :key="account.username" :account="account" :config="config"
         @logout="signedOut" @expired="expired" @refresh-model="refreshModel" />
     <AuthView v-else :initial-error="loginError" :registration-enabled="config.registrationEnabled"

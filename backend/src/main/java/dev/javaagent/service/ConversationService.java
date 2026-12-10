@@ -5,7 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.javaagent.common.ApiException;
 import dev.javaagent.common.JsonSupport;
+import dev.javaagent.mapper.AnswerMapper;
 import dev.javaagent.mapper.ConversationMapper;
+import dev.javaagent.model.AnswerFeedback;
+import dev.javaagent.model.AnswerRevision;
 import dev.javaagent.model.ChatAnswer;
 import dev.javaagent.model.ChatMessage;
 import dev.javaagent.model.Conversation;
@@ -16,7 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -24,14 +29,34 @@ public class ConversationService {
     @Autowired
     private ConversationMapper mapper;
 
+    @Autowired
+    private AnswerMapper answers;
+
     public List<Conversation> list(long userId) {
         return mapper.list(userId);
     }
 
+    @Transactional(readOnly = true)
     public Detail detail(long userId, String id) {
         Detail detail = new Detail();
         detail.conversation = owned(userId, id, false);
         detail.turns = mapper.listTurns(id);
+        Map<String, ConversationTurn> turns = new HashMap<>();
+        Map<String, Map<Integer, AnswerFeedback>> feedback = new HashMap<>();
+        for (AnswerFeedback item : answers.listFeedback(id)) {
+            feedback.computeIfAbsent(item.turnId, ignored -> new HashMap<>()).put(item.version, item);
+        }
+        for (ConversationTurn turn : detail.turns) {
+            turns.put(turn.id, turn);
+            turn.feedback = feedback.getOrDefault(turn.id, Collections.emptyMap()).get(1);
+        }
+        for (AnswerRevision revision : answers.listRevisions(id)) {
+            ConversationTurn turn = turns.get(revision.turnId);
+            if (turn == null) continue;
+            if (turn.revisions == null) turn.revisions = new ArrayList<>();
+            revision.feedback = feedback.getOrDefault(turn.id, Collections.emptyMap()).get(revision.version);
+            turn.revisions.add(revision);
+        }
         return detail;
     }
 
@@ -59,7 +84,7 @@ public class ConversationService {
             return started;
         }
 
-        started.context = context(conversationId);
+        started.context = context(conversationId, null);
         started.turn = turn(turnId, question, null, now);
         started.created = true;
         mapper.insertTurn(conversationId, started.turn, false, false);
@@ -67,11 +92,38 @@ public class ConversationService {
         return started;
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public Started beginRetry(long userId, String id, String turnId, JsonObject body) {
+        String requestId = requiredId(body, "requestId");
+        Started started = new Started();
+        started.conversation = owned(userId, id, true);
+        ConversationTurn original = mapper.findTurn(id, turnId);
+        if (original == null) throw new ApiException(404, "这条问题不存在。");
+        AnswerRevision existing = answers.findByRequest(id, turnId, requestId);
+        if (existing != null) {
+            started.turn = revisedTurn(original, existing.version, existing.reply, existing.time);
+            return started;
+        }
+        int version = answers.lastVersion(id, turnId) + 1;
+        long now = System.currentTimeMillis();
+        started.context = context(id, original);
+        started.turn = revisedTurn(original, version, null, now);
+        started.created = true;
+        answers.insertRevision(id, turnId, requestId, version, now);
+        mapper.touch(id, now);
+        return started;
+    }
+
     public ConversationTurn complete(Started started, ChatAnswer reply) {
-        if (mapper.completeTurn(started.conversation.id, started.turn.id, reply, includeInContext(reply)) != 1) {
+        ConversationTurn turn = started.turn;
+        String id = started.conversation.id;
+        int saved = turn.version == 1
+            ? mapper.completeTurn(id, turn.id, reply, includeInContext(reply))
+            : answers.completeRevision(id, turn.id, turn.version, reply, includeInContext(reply));
+        if (saved != 1) {
             throw new IllegalStateException("待保存的对话消息不存在或已保存。");
         }
-        return turn(started.turn.id, started.turn.question, reply, started.turn.time);
+        return revisedTurn(turn, turn.version, reply, turn.time);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -112,8 +164,8 @@ public class ConversationService {
         return item;
     }
 
-    private List<ChatMessage> context(String id) {
-        List<ConversationTurn> turns = mapper.recentSuccessfulTurns(id);
+    private List<ChatMessage> context(String id, ConversationTurn before) {
+        List<ConversationTurn> turns = mapper.recentSuccessfulTurns(id, before);
         Collections.reverse(turns);
         List<ChatMessage> context = new ArrayList<>();
         for (ConversationTurn turn : turns) {
@@ -143,6 +195,12 @@ public class ConversationService {
         turn.question = question;
         turn.reply = reply;
         turn.time = time;
+        return turn;
+    }
+
+    private static ConversationTurn revisedTurn(ConversationTurn original, int version, ChatAnswer reply, long time) {
+        ConversationTurn turn = turn(original.id, original.question, reply, time);
+        turn.version = version;
         return turn;
     }
 

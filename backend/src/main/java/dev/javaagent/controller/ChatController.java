@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +40,19 @@ public class ChatController {
     public ResponseEntity<StreamingResponseBody> chat(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
                                                       HttpServletRequest request) throws IOException {
         ConversationService.Started started = conversations.begin(user.id, ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
+        return streamResponse(started);
+    }
+
+    @PostMapping("/api/conversations/{id}/turns/{turnId}/retry")
+    public ResponseEntity<StreamingResponseBody> retry(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
+                                                       @PathVariable("id") String id, @PathVariable("turnId") String turnId,
+                                                       HttpServletRequest request) throws IOException {
+        ConversationService.Started started = conversations.beginRetry(user.id, ConversationService.id(id),
+            ConversationService.id(turnId), ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
+        return streamResponse(started);
+    }
+
+    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started) {
         return ResponseEntity.ok().contentType(NDJSON).header("X-Accel-Buffering", "no")
             .body(output -> stream(started, output));
     }

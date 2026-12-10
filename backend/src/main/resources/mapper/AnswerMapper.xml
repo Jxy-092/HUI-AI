@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.javaagent.mapper.AnswerMapper">
+    <resultMap id="revision" type="dev.javaagent.model.AnswerRevision">
+        <result property="turnId" column="turn_id"/>
+        <result property="version" column="revision_no"/>
+        <result property="time" column="created_at"/>
+        <result property="reply" column="reply" typeHandler="dev.javaagent.mapper.type.ChatAnswerTypeHandler"/>
+    </resultMap>
+
+    <resultMap id="shared" type="dev.javaagent.model.SharedAnswer">
+        <result property="question" column="question"/>
+        <result property="type" column="assistant_type"/>
+        <result property="reply" column="reply" typeHandler="dev.javaagent.mapper.type.ChatAnswerTypeHandler"/>
+    </resultMap>
+
+    <select id="listRevisions" resultMap="revision">
+        SELECT turn_id, revision_no, created_at, reply
+        FROM agent_answer_revision
+        WHERE conversation_id = #{id}
+        ORDER BY turn_id, revision_no
+    </select>
+
+    <select id="findRevision" resultMap="revision">
+        SELECT turn_id, revision_no, created_at, reply
+        FROM agent_answer_revision
+        WHERE conversation_id = #{id} AND turn_id = #{turnId} AND revision_no = #{version}
+    </select>
+
+    <select id="findByRequest" resultMap="revision">
+        SELECT turn_id, revision_no, created_at, reply
+        FROM agent_answer_revision
+        WHERE conversation_id = #{id} AND turn_id = #{turnId} AND request_id = #{requestId}
+    </select>
+
+    <select id="lastVersion" resultType="int">
+        SELECT COALESCE(MAX(revision_no), 1)
+        FROM agent_answer_revision
+        WHERE conversation_id = #{id} AND turn_id = #{turnId}
+    </select>
+
+    <insert id="insertRevision">
+        INSERT INTO agent_answer_revision (conversation_id, turn_id, revision_no, request_id, created_at)
+        VALUES (#{id}, #{turnId}, #{version}, #{requestId}, #{time})
+    </insert>
+
+    <update id="completeRevision">
+        UPDATE agent_answer_revision
+        SET reply = #{reply,jdbcType=VARCHAR,typeHandler=dev.javaagent.mapper.type.ChatAnswerTypeHandler},
+            include_in_context = #{include}
+        WHERE conversation_id = #{id} AND turn_id = #{turnId} AND revision_no = #{version} AND reply IS NULL
+    </update>
+
+    <select id="listFeedback" resultType="dev.javaagent.model.AnswerFeedback">
+        SELECT turn_id, revision_no AS version, rating, note
+        FROM agent_answer_feedback
+        WHERE conversation_id = #{id}
+    </select>
+
+    <select id="findFeedback" resultType="dev.javaagent.model.AnswerFeedback">
+        SELECT turn_id, revision_no AS version, rating, note
+        FROM agent_answer_feedback
+        WHERE conversation_id = #{id} AND turn_id = #{turnId} AND revision_no = #{version}
+    </select>
+
+    <insert id="saveFeedback">
+        INSERT INTO agent_answer_feedback (conversation_id, turn_id, revision_no, rating, note)
+        VALUES (#{id}, #{turnId}, #{version}, #{rating}, #{note})
+        ON DUPLICATE KEY UPDATE rating = VALUES(rating), note = VALUES(note)
+    </insert>
+
+    <select id="findShareToken" resultType="string">
+        SELECT token
+        FROM agent_answer_share
+        WHERE conversation_id = #{id} AND turn_id = #{turnId} AND revision_no = #{version}
+    </select>
+
+    <insert id="insertShare">
+        INSERT INTO agent_answer_share (conversation_id, turn_id, revision_no, token)
+        VALUES (#{id}, #{turnId}, #{version}, #{token})
+    </insert>
+
+    <delete id="deleteShare">
+        DELETE FROM agent_answer_share
+        WHERE conversation_id = #{id} AND turn_id = #{turnId} AND revision_no = #{version}
+    </delete>
+
+    <select id="findSharedAnswer" resultMap="shared">
+        SELECT t.question, c.assistant_type,
+            CASE WHEN s.revision_no = 1 THEN t.reply ELSE r.reply END AS reply
+        FROM agent_answer_share s
+        JOIN agent_turn t ON t.conversation_id = s.conversation_id AND t.id = s.turn_id
+        JOIN agent_conversation c ON c.id = s.conversation_id
+        LEFT JOIN agent_answer_revision r ON r.conversation_id = s.conversation_id
+            AND r.turn_id = s.turn_id AND r.revision_no = s.revision_no
+        WHERE s.token = #{token}
+    </select>
+</mapper>

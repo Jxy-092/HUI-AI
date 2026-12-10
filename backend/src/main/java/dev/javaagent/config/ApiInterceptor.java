@@ -35,7 +35,8 @@ public class ApiInterceptor implements HandlerInterceptor {
         response.setHeader("X-Content-Type-Options", "nosniff");
         verifyOrigin(request);
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (!PUBLIC_PATHS.contains(path) && request.getAttribute(ACCOUNT) == null) {
+        boolean publicShare = "GET".equals(request.getMethod()) && path.matches("/api/shares/[A-Za-z0-9_-]{43}");
+        if (!PUBLIC_PATHS.contains(path) && !publicShare && request.getAttribute(ACCOUNT) == null) {
             UserAccount account = auth.current(cookies.read(request), request.getHeader("X-Assistant-Account"));
             request.setAttribute(ACCOUNT, account);
         }
