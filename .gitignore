@@ -31,3 +31,7 @@ replay_pid*
 
 # External configuration may contain credentials
 /config/
+/backend/target/
+/backend/config/
+/frontend/node_modules/
+/frontend/dist/

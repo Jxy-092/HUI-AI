@@ -1,74 +1,76 @@
 # Java 知识助手
 
-本地运行的 Java 和通用问答助手。使用 JDK 8、MySQL、原生网页和 Ollama。登录后可以创建对话、打开个人历史并继续追问，回答在网页上逐段显示。Java 模式会检索内置知识条目，匹配时附上参考链接，模型故障时也可查看匹配条目。
+本地运行的 Java 和通用问答助手。前端使用 Vue 3 和 Vite，后端使用 Spring Boot、MyBatis 和 MySQL。回答通过 Ollama 逐段生成，登录后可以查看个人历史并继续追问。
+
+## 目录
+
+| 目录 | 内容 |
+| --- | --- |
+| [backend](backend) | Spring Boot 2.7.18 后端，兼容 JDK 8 |
+| [backend/src/main/java/dev/javaagent/controller](backend/src/main/java/dev/javaagent/controller) | 登录、问答、历史与配置接口 |
+| [backend/src/main/java/dev/javaagent/service](backend/src/main/java/dev/javaagent/service) | 登录会话、对话事务、知识检索和 Ollama 调用 |
+| [backend/src/main/resources/mapper](backend/src/main/resources/mapper) | MyBatis Mapper XML |
+| [frontend](frontend) | Vue 3 页面、会话组件和 API 客户端 |
 
 ## 连接已有 MySQL
 
-使用现有 MySQL 5.7.8+ 或 8.0 实例。在现有数据库客户端连接该实例，若目标库尚未创建，可以执行：
+在已有的 MySQL 5.7.8+ 或 8.0 实例中准备数据库。之前已经运行过本项目时，继续使用原来的数据库，账号和历史会保留。
 
 ```sql
 CREATE DATABASE IF NOT EXISTS java_knowledge_agent CHARACTER SET utf8mb4;
 ```
 
-建表脚本位于 [db/schema.sql](src/main/resources/db/schema.sql)。默认会在已存在的库中建立项目表，数据库账号需要读写权限以及建表权限。如果表由管理员提前创建，可设置 `MYSQL_INITIALIZE=false`，让应用只使用读写权限。
+建表脚本在 [schema.sql](backend/src/main/resources/db/schema.sql)。默认自动创建项目表，数据库账号需要相应建表和读写权限。如果管理员已建好表，可以设置 `MYSQL_INITIALIZE=false`。
 
-## 配置和启动
+## 启动后端
 
-项目配置在 [application.yml](src/main/resources/application.yml) 和 [application-dev.yml](src/main/resources/application-dev.yml)。设置 `APP_PROFILE=dev` 后，开发配置覆盖基础配置。配置文件也可放在 JAR 启动目录下的 `config/` 中，应用按基础配置、开发配置的顺序读取，每层的外部文件覆盖同层内置配置。环境变量优先级最高。外部配置目录可通过 `APP_CONFIG_DIR` 调整。
-
-| 配置 | 对应环境变量 | 默认值 |
-| --- | --- | --- |
-| `server.host` | `APP_HOST` | `127.0.0.1` |
-| `server.port` | `PORT` | `8080`，开发环境为 `8081` |
-| `server.origin` | `APP_ORIGIN` | 本地访问时留空 |
-| `database.url` | `MYSQL_URL` | 本机 `3306` 端口下的 `java_knowledge_agent` 库 |
-| `database.username` | `MYSQL_USER` | `java_agent` |
-| `database.password` | `MYSQL_PASSWORD` | 运行前填写已有账号的密码 |
-| `database.initialize` | `MYSQL_INITIALIZE` | `true` |
-| `auth.session-hours` | `APP_SESSION_HOURS` | `24` |
-| `auth.registration-enabled` | `APP_REGISTRATION_ENABLED` | `true` |
-| `ollama.url` | `OLLAMA_URL` | `http://127.0.0.1:11434` |
-| `ollama.model` | `OLLAMA_MODEL` | `qwen2.5:3b` |
-| `ollama.timeout-seconds` | `OLLAMA_TIMEOUT_SECONDS` | `180`，开发环境为 `300` |
-| `ollama.cpu-only` | `OLLAMA_CPU_ONLY` | `false` |
-
-使用 JDK 8 或更高版本和 Maven 3.9。在 PowerShell 中，按现有 MySQL 实例修改示例连接信息：
+需要 JDK 8 或更高版本、Maven 3.9 和可访问的 Ollama。以下 PowerShell 命令从仓库根目录运行，按实际数据库填写连接信息。
 
 ```powershell
 $env:APP_PROFILE = 'dev'
+$env:BACKEND_PORT = '8090'
 $env:MYSQL_URL = 'jdbc:mysql://127.0.0.1:3306/java_knowledge_agent?sslMode=DISABLED&characterEncoding=UTF-8&connectTimeout=3000&socketTimeout=15000'
-$env:MYSQL_USER = '你的已有 MySQL 用户名'
+$env:MYSQL_USER = '已有的 MySQL 用户名'
 $credential = Read-Host '请输入 MySQL 密码' -AsSecureString
 $env:MYSQL_PASSWORD = [System.Net.NetworkCredential]::new('', $credential).Password
-mvn clean package
-java -jar .\target\java-knowledge-agent.jar
+mvn -f backend/pom.xml clean package
+java -jar .\backend\target\java-knowledge-agent.jar
 ```
 
-打开 [http://127.0.0.1:8081](http://127.0.0.1:8081)，点击「创建账号」。用户名为 3 至 32 个英文字符、数字或下划线，密码长度为 12 至 128 个字符。账号创建后会自动登录。
+基础配置在 [application.yml](backend/src/main/resources/application.yml)，开发覆盖项在 [application-dev.yml](backend/src/main/resources/application-dev.yml)。`APP_PROFILE=dev` 或 `SPRING_PROFILES_ACTIVE=dev` 都可启用开发配置。使用外部配置时，把覆盖文件放在 Java 启动目录下的 `config/`。远程 MySQL 连接请配置对应的 TLS 参数。
 
-应用默认只监听本机。使用反向代理提供 HTTPS 时，需要设置对应的 `server.origin` 并保留原始 Host。默认 MySQL URL 面向本机开发。连接远程数据库时，请配置相应的 TLS 连接参数。
+| 环境变量 | 配置项 | 默认值 |
+| --- | --- | --- |
+| `BACKEND_PORT` | `server.port` | `8090`，也兼容原 `PORT` |
+| `APP_HOST` | `server.address` | `127.0.0.1` |
+| `APP_FRONTEND_ORIGIN` | `agent.web.frontend-origin` | dev 下为 `http://127.0.0.1:8081` |
+| `APP_ORIGIN` | `agent.web.public-origin` | 本机开发留空 |
+| `MYSQL_URL`、`MYSQL_USER`、`MYSQL_PASSWORD` | `spring.datasource` | 本机 MySQL 和指定账号 |
+| `MYSQL_INITIALIZE` | `agent.database.initialize` | `true` |
+| `APP_SESSION_HOURS` | `agent.auth.session-hours` | `24` |
+| `APP_REGISTRATION_ENABLED` | `agent.auth.registration-enabled` | `true` |
+| `OLLAMA_URL`、`OLLAMA_MODEL` | `agent.ollama` | 本机 `11434`、`qwen2.5:3b` |
+| `OLLAMA_TIMEOUT_SECONDS` | `agent.ollama.timeout-seconds` | 默认 `180` 秒，dev 下为 `300` 秒 |
+| `OLLAMA_CPU_ONLY` | `agent.ollama.cpu-only` | `false`，使用 CPU 的环境可继续设置 `true` |
 
-### Ollama
+## 启动前端
 
-启动已有 Ollama 服务，使用 `ollama list` 查看模型。需要下载默认模型时执行 `ollama pull qwen2.5:3b`。之前使用 CPU 推理的话，可以继续设置 `$env:OLLAMA_CPU_ONLY = 'true'`。助手遇到已识别的 CUDA 内核错误时，会在尚未生成文本的情况下尝试用 CPU 重试。
+另开一个 PowerShell。使用 Node.js 20.19+ 或 22.12+，在仓库根目录执行：
 
-## 账号和历史
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
 
-账号、登录会话、对话和消息存放在 MySQL 的 `agent_user`、`agent_session`、`agent_conversation` 和 `agent_turn` 表。历史按当前登录账号查询，同一账号在其他浏览器登录后可打开自己的会话。
+打开 [http://127.0.0.1:8081](http://127.0.0.1:8081)。Vite 将 `/api` 转发给 [http://127.0.0.1:8090](http://127.0.0.1:8090)。修改后端端口时，同步设置前端的 `API_TARGET`。修改前端端口时，分别设置 `FRONTEND_PORT` 和后端的 `APP_FRONTEND_ORIGIN`。
 
-如需迁移旧版记录，请使用原来的浏览器和访问地址登录，在侧栏确认「导入浏览器中的旧对话」。旧记录会导入当前账号。同一账号重复导入同一批记录时，会合并到已有会话。
+`npm run build` 输出 `frontend/dist`。独立部署静态文件时，在同一访问域名下将 `/api` 代理给后端，保留原始 Host，并关闭流式接口的响应缓冲。对外提供 HTTPS 时，按实际访问地址配置 `APP_ORIGIN`。
 
-## 问答接口
+## 登录与历史
 
-`POST /api/chat` 需要登录。请求接收 `question`、`assistantType`（`java` 或 `general`）、可选 `conversationId` 和可选 `requestId`（消息 UUID）。服务端从该账号的会话中读取最近四轮成功问答作为上下文。
+现有账号可以继续登录。所有受保护的接口由 [ApiInterceptor](backend/src/main/java/dev/javaagent/config/ApiInterceptor.java) 读取并校验登录会话，查询对话时使用当前账号的用户 ID。若依 SSO 的跳转、回调和身份绑定将在确认现有系统协议后接入。
 
-响应使用 NDJSON，每行一个 JSON 事件。
+如需迁移旧浏览器记录，使用原浏览器和原访问地址登录，在侧栏选择「导入浏览器中的旧对话」。同一账号重复导入不会创建副本。
 
-| 事件 | 内容 |
-| --- | --- |
-| `start` | 已保存的会话与问题 |
-| `delta` | 模型生成的一段文本 |
-| `done` | 已保存的完整消息，含答案、参考资料及模型错误详情 |
-| `error` | 流启动后发生的保存错误 |
-
-模型未能完成推理时，已收到的片段和错误信息会保存在该条消息中。Java 内置知识条目可在模型出错时作为回退答案。
+`POST /api/chat` 使用 NDJSON，事件包括 `start`、`delta`、`done` 和 `error`。服务端从当前用户的会话中读取最近四轮成功问答作为上下文。

@@ -1,7 +1,0 @@
-# Activate with APP_PROFILE=dev.
-server:
-  port: 8081
-database:
-  initialize: true
-ollama:
-  timeout-seconds: 300

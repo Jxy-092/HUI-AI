@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.javaagent.mapper.ConversationMapper">
+    <sql id="conversationColumns">
+        id, assistant_type AS type, title, created_at, updated_at
+    </sql>
+
+    <resultMap id="turnResult" type="dev.javaagent.model.ConversationTurn">
+        <id property="id" column="id"/>
+        <result property="question" column="question"/>
+        <result property="reply" column="reply" typeHandler="dev.javaagent.mapper.type.ChatAnswerTypeHandler"/>
+        <result property="time" column="created_at"/>
+    </resultMap>
+
+    <select id="list" resultType="dev.javaagent.model.Conversation">
+        SELECT <include refid="conversationColumns"/>
+        FROM agent_conversation
+        WHERE user_id = #{userId}
+        ORDER BY updated_at DESC, id DESC
+    </select>
+
+    <select id="findOwned" resultType="dev.javaagent.model.Conversation">
+        SELECT <include refid="conversationColumns"/>
+        FROM agent_conversation
+        WHERE user_id = #{userId} AND id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <select id="findLegacyForUpdate" resultType="dev.javaagent.model.Conversation">
+        SELECT <include refid="conversationColumns"/>
+        FROM agent_conversation
+        WHERE user_id = #{userId} AND legacy_id = #{legacyId}
+        FOR UPDATE
+    </select>
+
+    <select id="listTurns" resultMap="turnResult">
+        SELECT id, question, reply, created_at
+        FROM agent_turn
+        WHERE conversation_id = #{id}
+        ORDER BY created_at, id
+    </select>
+
+    <select id="findTurn" resultMap="turnResult">
+        SELECT id, question, reply, created_at
+        FROM agent_turn
+        WHERE conversation_id = #{id} AND id = #{turnId}
+    </select>
+
+    <select id="recentSuccessfulTurns" resultMap="turnResult">
+        SELECT id, question, reply, created_at
+        FROM agent_turn
+        WHERE conversation_id = #{id} AND include_in_context = 1
+        ORDER BY created_at DESC, id DESC
+        LIMIT 4
+    </select>
+
+    <insert id="insertConversation">
+        INSERT INTO agent_conversation (id, user_id, assistant_type, title, created_at, updated_at, legacy_id)
+        VALUES (#{item.id}, #{userId}, #{item.type}, #{item.title}, #{item.createdAt}, #{item.updatedAt}, #{legacyId,jdbcType=VARCHAR})
+        ON DUPLICATE KEY UPDATE id = id
+    </insert>
+
+    <insert id="insertTurn">
+        INSERT INTO agent_turn (conversation_id, id, question, reply, include_in_context, created_at)
+        VALUES (#{id}, #{turn.id}, #{turn.question},
+            #{turn.reply,jdbcType=VARCHAR,typeHandler=dev.javaagent.mapper.type.ChatAnswerTypeHandler},
+            #{include}, #{turn.time})
+        <if test="importing">
+            ON DUPLICATE KEY UPDATE
+                include_in_context = CASE WHEN reply IS NULL THEN VALUES(include_in_context) ELSE include_in_context END,
+                reply = COALESCE(reply, VALUES(reply))
+        </if>
+    </insert>
+
+    <update id="completeTurn">
+        UPDATE agent_turn
+        SET reply = #{reply,jdbcType=VARCHAR,typeHandler=dev.javaagent.mapper.type.ChatAnswerTypeHandler},
+            include_in_context = #{include}
+        WHERE conversation_id = #{id} AND id = #{turnId} AND reply IS NULL
+    </update>
+
+    <update id="touch">
+        UPDATE agent_conversation SET updated_at = GREATEST(updated_at, #{time}) WHERE id = #{id}
+    </update>
+</mapper>

@@ -1,0 +1,5 @@
+agent:
+  web:
+    frontend-origin: "${APP_FRONTEND_ORIGIN:http://127.0.0.1:8081}"
+  ollama:
+    timeout-seconds: "${OLLAMA_TIMEOUT_SECONDS:300}"

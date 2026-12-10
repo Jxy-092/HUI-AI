@@ -1,0 +1,295 @@
+<script setup>
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { consume, json, request } from "../api.js";
+import { readLegacyConversations } from "../conversation-store.js";
+import ChatMessage from "../components/ChatMessage.vue";
+import ConversationSidebar from "../components/ConversationSidebar.vue";
+
+const props = defineProps({
+    account: {type: Object, required: true},
+    config: {type: Object, required: true}
+});
+const emit = defineEmits(["logout", "expired", "refresh-model"]);
+const labels = {java: "Java 助手", general: "通用助手"};
+const suggestions = {
+    java: [
+        ["集合与数据结构", "比较 ArrayList 和 LinkedList", "ArrayList 和 LinkedList 有什么区别？"],
+        ["并发与线程池", "理解 volatile 和原子性", "为什么 volatile 不能保证 count++ 的原子性？"],
+        ["Java 8 Stream", "用代码示例练习筛选与收集", "Java 8 怎么用 Stream 过滤列表？给我一个例子。"],
+        ["Spring 事务", "排查注解失效的常见原因", "Spring @Transactional 在什么情况下会失效？"]
+    ],
+    general: [
+        ["写一份开发周报", "整理进度、风险和下周安排", "帮我起草一份开发周报模板。"],
+        ["制定学习计划", "把目标拆成每天的练习", "帮我安排一周的 Java 学习计划。"]
+    ]
+};
+const connectionLabels = {checking: "正在检查模型", ready: "已检测到模型", offline: "未检测到模型", failed: "无法检查模型"};
+const activeType = ref("java");
+const sessions = reactive({java: {turns: [], draft: ""}, general: {turns: [], draft: ""}});
+const current = computed(() => sessions[activeType.value]);
+const conversations = ref([]);
+const status = ref("");
+const notice = ref(null);
+const live = ref(null);
+const sidebarOpen = ref(false);
+const scrollArea = ref(null);
+const questionInput = ref(null);
+const legacy = readLegacyConversations();
+const selectionKey = "java-agent.active." + props.account.username;
+
+function authenticatedJson(path, body) {
+    return json(path, body, props.account.username);
+}
+
+function handleError(error) {
+    if (error.status === 401) {
+        emit("expired", error);
+    } else {
+        notice.value = {message: error.message || "请求失败，请重试。", error: true};
+    }
+}
+
+function rememberSelection() {
+    try {
+        sessionStorage.setItem(selectionKey, JSON.stringify({type: activeType.value, java: sessions.java.id, general: sessions.general.id}));
+    } catch {
+        // Conversation history remains available from MySQL.
+    }
+}
+
+function scrollToLatest(force = false) {
+    const viewport = scrollArea.value;
+    if (!viewport) return;
+    if (force || viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 115) {
+        nextTick(() => { viewport.scrollTop = viewport.scrollHeight; });
+    }
+}
+
+async function refreshHistory() {
+    conversations.value = await authenticatedJson("/api/conversations");
+}
+
+function assign(detail) {
+    const item = detail.conversation;
+    const previous = sessions[item.type];
+    sessions[item.type] = {id: item.id, turns: detail.turns, draft: previous.id === item.id ? previous.draft : ""};
+}
+
+onMounted(async () => {
+    status.value = "正在加载对话…";
+    try {
+        await refreshHistory();
+        let selection = null;
+        try {
+            selection = JSON.parse(sessionStorage.getItem(selectionKey));
+        } catch {
+            // The user can pick a conversation from the sidebar.
+        }
+        activeType.value = selection?.type === "general" ? "general" : "java";
+        for (const type of Object.keys(sessions)) {
+            const id = selection?.[type];
+            if (conversations.value.some(item => item.type === type && item.id === id)) {
+                assign(await authenticatedJson("/api/conversations/" + id));
+            }
+        }
+        scrollToLatest(true);
+    } catch (error) {
+        handleError(error);
+    } finally {
+        status.value = "";
+    }
+});
+
+async function openConversation(id) {
+    if (status.value) return;
+    status.value = "正在加载对话…";
+    notice.value = null;
+    try {
+        const detail = await authenticatedJson("/api/conversations/" + id);
+        assign(detail);
+        activeType.value = detail.conversation.type;
+        sidebarOpen.value = false;
+        rememberSelection();
+        scrollToLatest(true);
+    } catch (error) {
+        handleError(error);
+    } finally {
+        status.value = "";
+    }
+}
+
+function selectAssistant(type) {
+    if (status.value || type === activeType.value) return;
+    activeType.value = type;
+    notice.value = null;
+    rememberSelection();
+    scrollToLatest(true);
+}
+
+function newConversation() {
+    if (status.value) return;
+    sessions[activeType.value] = {turns: [], draft: ""};
+    sidebarOpen.value = false;
+    notice.value = null;
+    rememberSelection();
+    questionInput.value?.focus();
+}
+
+function fillQuestion(question) {
+    current.value.draft = question;
+    questionInput.value?.focus();
+}
+
+async function ask() {
+    const session = current.value;
+    const question = session.draft.trim();
+    if (status.value || !question) return;
+    const requestId = crypto.randomUUID();
+    let finished = false;
+    let stored = false;
+
+    live.value = {question, id: requestId, text: "", started: false};
+    session.draft = "";
+    notice.value = null;
+    status.value = "正在回答…";
+    scrollToLatest(true);
+    try {
+        const response = await request("/api/chat", {
+            question, assistantType: activeType.value, conversationId: session.id, requestId
+        }, props.account.username);
+        await consume(response, event => {
+            if (event.type === "start") {
+                live.value.started = true;
+                session.id = event.conversation.id;
+                session.turns.push(event.turn);
+                stored = true;
+                rememberSelection();
+            } else if (event.type === "delta") {
+                live.value.text += event.content;
+            } else if (event.type === "done") {
+                finished = true;
+                session.turns[session.turns.length - 1] = event.turn;
+            } else if (event.type === "error") {
+                finished = true;
+                session.turns[session.turns.length - 1].reply = event.answer || null;
+                notice.value = {message: event.message, error: true};
+            }
+            scrollToLatest();
+        });
+        if (!finished) throw new Error("连接中断，可以从历史对话重新打开这条消息。");
+        if (session.turns.at(-1)?.reply?.mode === "unavailable" && !session.draft.trim()) session.draft = question;
+    } catch (error) {
+        if (stored && live.value.text) {
+            session.turns.at(-1).reply = {answer: live.value.text, mode: "unavailable", sources: []};
+        }
+        if (!session.draft.trim()) session.draft = question;
+        handleError(error);
+    } finally {
+        live.value = null;
+        try {
+            if (stored) await refreshHistory();
+        } catch (error) {
+            handleError(error);
+        }
+        status.value = "";
+    }
+}
+
+async function importHistory() {
+    if (status.value || !legacy.length) return;
+    if (!window.confirm("将此浏览器中的 " + legacy.length + " 个旧对话导入账号 " + props.account.username + "？")) return;
+    status.value = "正在导入旧对话…";
+    notice.value = null;
+    try {
+        for (const group of legacy) {
+            const {turns, ...reference} = group;
+            for (let index = 0; index < turns.length; index += 3) {
+                await authenticatedJson("/api/conversations/import", {...reference, turns: turns.slice(index, index + 3)});
+            }
+        }
+        await refreshHistory();
+        notice.value = {message: "已将旧对话导入当前账号。", error: false};
+    } catch (error) {
+        handleError(error);
+    } finally {
+        status.value = "";
+    }
+}
+
+async function logout() {
+    if (status.value) return;
+    status.value = "正在退出…";
+    try {
+        await authenticatedJson("/api/auth/logout", {});
+        emit("logout");
+    } catch (error) {
+        handleError(error);
+    } finally {
+        status.value = "";
+    }
+}
+
+function handleEnter(event) {
+    if (!event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        ask();
+    }
+}
+</script>
+
+<template>
+    <div class="layout">
+        <ConversationSidebar :account="account" :conversations="conversations" :current-id="current.id"
+            :sidebar-open="sidebarOpen" :import-available="legacy.length > 0" :busy="Boolean(status)"
+            @new-chat="newConversation" @open="openConversation" @import="importHistory" @logout="logout" />
+        <main class="workspace">
+            <header class="workspace-header">
+                <button class="mobile-history" type="button" aria-controls="sidebar" :aria-expanded="sidebarOpen"
+                    @click="sidebarOpen = !sidebarOpen">历史</button>
+                <div class="assistant-switch" role="group" aria-label="助手模式">
+                    <button v-for="(label, type) in labels" :key="type" type="button" :aria-pressed="activeType === type"
+                        :disabled="Boolean(status)" @click="selectAssistant(type)">{{ label }}</button>
+                </div>
+                <button class="connection" type="button" :data-state="config.state" title="点击重新检查模型连接"
+                    @click="emit('refresh-model')">
+                    <span class="status-dot" aria-hidden="true"></span><span id="connection-label">{{ connectionLabels[config.state] }}</span>
+                    <small v-if="config.model">{{ config.model }}</small>
+                </button>
+            </header>
+            <div v-if="notice" class="notice" role="status" :data-error="String(notice.error)">{{ notice.message }}</div>
+            <section ref="scrollArea" class="scroll-area" aria-label="聊天内容">
+                <div class="conversation">
+                    <div v-if="!current.turns.length && !live" class="welcome">
+                        <h1>{{ activeType === "java" ? "今天想学点什么？" : "今天想聊点什么？" }}</h1>
+                        <p>{{ activeType === "java" ? "提问 Java 原理、贴一段代码，或者从下面挑一个知识点开始。"
+                            : "可以请助手起草文字、制定学习计划，或回答日常知识问题。" }}</p>
+                        <div class="suggestions">
+                            <button v-for="[title, description, question] in suggestions[activeType]" :key="title"
+                                type="button" :disabled="Boolean(status)" @click="fillQuestion(question)">
+                                <strong>{{ title }}</strong><span>{{ description }}</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="messages" role="log" aria-live="polite" aria-label="对话消息">
+                        <template v-for="turn in current.turns" :key="turn.id">
+                            <ChatMessage :question="turn.question" />
+                            <ChatMessage v-if="turn.reply || turn.id !== live?.id" :type="activeType" :reply="turn.reply" />
+                        </template>
+                        <ChatMessage v-if="live && !live.started" :question="live.question" />
+                        <ChatMessage v-if="live && !current.turns.some(turn => turn.id === live.id && turn.reply)"
+                            :type="activeType" :text="live.text" streaming />
+                    </div>
+                </div>
+            </section>
+            <form class="composer" @submit.prevent="ask">
+                <label class="sr-only" for="question">问题</label>
+                <textarea id="question" ref="questionInput" v-model="current.draft" rows="2" maxlength="2000"
+                    :placeholder="activeType === 'java' ? '输入 Java 问题…' : '输入你的问题…'" required @keydown.enter="handleEnter"></textarea>
+                <div class="composer-footer">
+                    <span role="status">{{ status || "Enter 发送 · Shift + Enter 换行" }}</span>
+                    <button class="primary" type="submit" :disabled="Boolean(status)">发送 <span aria-hidden="true">↑</span></button>
+                </div>
+            </form>
+        </main>
+    </div>
+</template>

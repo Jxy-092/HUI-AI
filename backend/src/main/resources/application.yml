@@ -1,0 +1,36 @@
+spring:
+  profiles:
+    active: "${APP_PROFILE:}"
+  datasource:
+    url: "${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/java_knowledge_agent?sslMode=DISABLED&characterEncoding=UTF-8&connectTimeout=3000&socketTimeout=15000}"
+    username: "${MYSQL_USER:java_agent}"
+    password: "${MYSQL_PASSWORD:}"
+  mvc:
+    converters:
+      preferred-json-mapper: gson
+
+server:
+  address: "${APP_HOST:127.0.0.1}"
+  port: "${BACKEND_PORT:${PORT:8090}}"
+  compression:
+    enabled: false
+
+mybatis:
+  mapper-locations: classpath:/mapper/*Mapper.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+agent:
+  database:
+    initialize: "${MYSQL_INITIALIZE:true}"
+  web:
+    public-origin: "${APP_ORIGIN:}"
+    frontend-origin: "${APP_FRONTEND_ORIGIN:}"
+  auth:
+    session-hours: "${APP_SESSION_HOURS:24}"
+    registration-enabled: "${APP_REGISTRATION_ENABLED:true}"
+  ollama:
+    url: "${OLLAMA_URL:http://127.0.0.1:11434}"
+    model: "${OLLAMA_MODEL:qwen2.5:3b}"
+    timeout-seconds: "${OLLAMA_TIMEOUT_SECONDS:180}"
+    cpu-only: "${OLLAMA_CPU_ONLY:false}"
