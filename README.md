@@ -1,51 +1,74 @@
 # Java 知识助手
 
-一个本地运行的问答助手，支持 Java 和通用两种模式。Java 助手覆盖 Java 基础、集合、并发、JVM、Spring 和 Maven，默认给出兼容 Java 8 的示例。通用助手可以写作、润色、制定学习计划或回答日常知识问题。
+本地运行的 Java 和通用问答助手。使用 JDK 8、MySQL、原生网页和 Ollama。登录后可以创建对话、打开个人历史并继续追问，回答在网页上逐段显示。Java 模式会检索内置知识条目，匹配时附上参考链接，模型故障时也可查看匹配条目。
 
-两种模式共用 Ollama 模型。Java 模式先用关键词查找内置知识条目，并显示匹配条目的参考链接。Java 问题未命中条目时交给模型直接回答。Ollama 无法调用时，匹配到的 Java 问题仍可查看内置条目。通用模式直接调用模型，实时天气、新闻等信息需要另接数据源。
+## 连接已有 MySQL
 
-## 本地运行
+使用现有 MySQL 5.7.8+ 或 8.0 实例。在现有数据库客户端连接该实例，若目标库尚未创建，可以执行：
 
-需要 JDK 8 或更高版本，以及 Maven 3.9。安装 [Ollama](https://ollama.com/download) 并启动服务，然后在终端执行：
-
-```sh
-ollama pull qwen2.5:3b
-mvn clean package
-java -jar target/java-knowledge-agent.jar
+```sql
+CREATE DATABASE IF NOT EXISTS java_knowledge_agent CHARACTER SET utf8mb4;
 ```
 
-打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。在「Java 助手」里可以先问「Spring 事务自调用为什么可能失效？」，再追问「能举个例子吗？」。切到「通用助手」后可以问「帮我写一份开发周报」。应用默认只监听本机。
+建表脚本位于 [db/schema.sql](src/main/resources/db/schema.sql)。默认会在已存在的库中建立项目表，数据库账号需要读写权限以及建表权限。如果表由管理员提前创建，可设置 `MYSQL_INITIALIZE=false`，让应用只使用读写权限。
 
-## 历史对话
+## 配置和启动
 
-发送的问题和收到的回答会自动保存在当前浏览器。点击「历史对话」里的条目可以恢复并继续追问，「新对话」会开启一个空白会话。Java 和通用助手各自保留当前打开的对话，模型只会收到当前对话最近四轮成功的问答作为上下文。即使模型暂时不可用，也可以浏览已有记录。
+项目配置在 [application.yml](src/main/resources/application.yml) 和 [application-dev.yml](src/main/resources/application-dev.yml)。设置 `APP_PROFILE=dev` 后，开发配置覆盖基础配置。配置文件也可放在 JAR 启动目录下的 `config/` 中，应用按基础配置、开发配置的顺序读取，每层的外部文件覆盖同层内置配置。环境变量优先级最高。外部配置目录可通过 `APP_CONFIG_DIR` 调整。
 
-请使用同一个浏览器和访问地址查看历史。例如，`http://127.0.0.1:8081` 和 `http://localhost:8081` 的浏览器存储独立。清除站点数据会移除本机记录。
+| 配置 | 对应环境变量 | 默认值 |
+| --- | --- | --- |
+| `server.host` | `APP_HOST` | `127.0.0.1` |
+| `server.port` | `PORT` | `8080`，开发环境为 `8081` |
+| `server.origin` | `APP_ORIGIN` | 本地访问时留空 |
+| `database.url` | `MYSQL_URL` | 本机 `3306` 端口下的 `java_knowledge_agent` 库 |
+| `database.username` | `MYSQL_USER` | `java_agent` |
+| `database.password` | `MYSQL_PASSWORD` | 运行前填写已有账号的密码 |
+| `database.initialize` | `MYSQL_INITIALIZE` | `true` |
+| `auth.session-hours` | `APP_SESSION_HOURS` | `24` |
+| `auth.registration-enabled` | `APP_REGISTRATION_ENABLED` | `true` |
+| `ollama.url` | `OLLAMA_URL` | `http://127.0.0.1:11434` |
+| `ollama.model` | `OLLAMA_MODEL` | `qwen2.5:3b` |
+| `ollama.timeout-seconds` | `OLLAMA_TIMEOUT_SECONDS` | `180`，开发环境为 `300` |
+| `ollama.cpu-only` | `OLLAMA_CPU_ONLY` | `false` |
 
-## 模型配置
-
-先用 `ollama pull` 下载其他对话模型，再通过环境变量指定模型。以下是在 Windows PowerShell 中切换到 `qwen2.5:7b` 的例子：
+使用 JDK 8 或更高版本和 Maven 3.9。在 PowerShell 中，按现有 MySQL 实例修改示例连接信息：
 
 ```powershell
-ollama pull qwen2.5:7b
-$env:OLLAMA_MODEL = "qwen2.5:7b"
-java -jar target/java-knowledge-agent.jar
+$env:APP_PROFILE = 'dev'
+$env:MYSQL_URL = 'jdbc:mysql://127.0.0.1:3306/java_knowledge_agent?sslMode=DISABLED&characterEncoding=UTF-8&connectTimeout=3000&socketTimeout=15000'
+$env:MYSQL_USER = '你的已有 MySQL 用户名'
+$credential = Read-Host '请输入 MySQL 密码' -AsSecureString
+$env:MYSQL_PASSWORD = [System.Net.NetworkCredential]::new('', $credential).Password
+mvn clean package
+java -jar .\target\java-knowledge-agent.jar
 ```
 
-| 环境变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `OLLAMA_MODEL` | `qwen2.5:3b` | Ollama 对话模型名 |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama 服务地址 |
-| `OLLAMA_TIMEOUT_SECONDS` | `180` | 等待模型生成回复的读取超时，单位为秒 |
-| `OLLAMA_CPU_ONLY` | `false` | 设为 `true` 时，助手请求 Ollama 只使用 CPU 推理 |
-| `PORT` | `8080` | 助手页面端口 |
+打开 [http://127.0.0.1:8081](http://127.0.0.1:8081)，点击「创建账号」。用户名为 3 至 32 个英文字符、数字或下划线，密码长度为 12 至 128 个字符。账号创建后会自动登录。
 
-页面显示「已检测到本地模型」时，表示配置的模型出现在 Ollama 的模型列表里。问答失败时，页面和 Java 启动窗口会显示生成请求的错误详情。如果 Ollama 返回 `CUDA error: device kernel image is invalid`，助手会尝试用 CPU 重新生成，成功后本次运行期间继续用 CPU。Windows PowerShell 中可在启动 Java 前设置 `$env:OLLAMA_CPU_ONLY = 'true'` 直接使用 CPU，或通过 `$env:OLLAMA_TIMEOUT_SECONDS = '300'` 给首次加载模型留出更多时间。
+应用默认只监听本机。使用反向代理提供 HTTPS 时，需要设置对应的 `server.origin` 并保留原始 Host。默认 MySQL URL 面向本机开发。连接远程数据库时，请配置相应的 TLS 连接参数。
 
-## 接口与知识条目
+### Ollama
 
-`POST /api/chat` 接收 JSON，例如 `{"question":"帮我写一份开发周报","assistantType":"general","history":[]}`。`assistantType` 可选 `java` 或 `general`，省略时使用 `java`。`history` 可传当前模式最近的消息，每条含 `role` 和 `content`。
+启动已有 Ollama 服务，使用 `ollama list` 查看模型。需要下载默认模型时执行 `ollama pull qwen2.5:3b`。之前使用 CPU 推理的话，可以继续设置 `$env:OLLAMA_CPU_ONLY = 'true'`。助手遇到已识别的 CUDA 内核错误时，会在尚未生成文本的情况下尝试用 CPU 重试。
 
-响应包括 `answer`、`mode` 和 `sources`。返回模式为 `model`（模型回答）、`knowledge`（Java 内置条目）或 `unavailable`（当前问题无法作答）。通用模式和未匹配到 Java 条目的问题返回空引用列表。调用 Ollama 失败时，响应还包含 `modelError`。
+## 账号和历史
 
-维护知识条目时，编辑 [knowledge.json](src/main/resources/knowledge.json)，填写标题、关键词、答案和官方参考链接，再重新打包运行。
+账号、登录会话、对话和消息存放在 MySQL 的 `agent_user`、`agent_session`、`agent_conversation` 和 `agent_turn` 表。历史按当前登录账号查询，同一账号在其他浏览器登录后可打开自己的会话。
+
+如需迁移旧版记录，请使用原来的浏览器和访问地址登录，在侧栏确认「导入浏览器中的旧对话」。旧记录会导入当前账号。同一账号重复导入同一批记录时，会合并到已有会话。
+
+## 问答接口
+
+`POST /api/chat` 需要登录。请求接收 `question`、`assistantType`（`java` 或 `general`）、可选 `conversationId` 和可选 `requestId`（消息 UUID）。服务端从该账号的会话中读取最近四轮成功问答作为上下文。
+
+响应使用 NDJSON，每行一个 JSON 事件。
+
+| 事件 | 内容 |
+| --- | --- |
+| `start` | 已保存的会话与问题 |
+| `delta` | 模型生成的一段文本 |
+| `done` | 已保存的完整消息，含答案、参考资料及模型错误详情 |
+| `error` | 流启动后发生的保存错误 |
+
+模型未能完成推理时，已收到的片段和错误信息会保存在该条消息中。Java 内置知识条目可在模型出错时作为回退答案。

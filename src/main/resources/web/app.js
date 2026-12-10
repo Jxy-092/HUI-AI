@@ -1,52 +1,228 @@
 "use strict";
 
-const form = document.querySelector("#chat-form");
-const input = document.querySelector("#question");
-const questionLabel = document.querySelector("#question-label");
-const send = document.querySelector("#send");
-const status = document.querySelector("#form-status");
-const topics = document.querySelector("#java-topics");
-const connection = document.querySelector("#connection");
-const connectionLabel = document.querySelector("#connection-label");
-const modelName = document.querySelector("#model-name");
-const historyPanel = document.querySelector("#conversation-history");
-const historyList = document.querySelector("#history-list");
-const historyEmpty = document.querySelector("#history-empty");
-const storageWarning = document.querySelector("#storage-warning");
-const mobile = window.matchMedia("(max-width: 735px)");
-const assistantButtons = [...document.querySelectorAll("[data-assistant]")];
-const controls = [...assistantButtons, ...document.querySelectorAll("[data-question], #new-chat, #mobile-reset")];
-const sessions = {};
-for (const button of assistantButtons) {
-    const type = button.dataset.assistant;
-    const panel = document.getElementById(type + "-chat");
-    sessions[type] = {panel, welcome: panel.querySelector(".welcome"), messages: panel.querySelector(".messages"), id: null, draft: ""};
-}
-let assistantType = "java";
-let pending = false;
-const selectionKey = "java-agent.active-chats.v1";
-const historyDateFormat = new Intl.DateTimeFormat("zh-CN", {year: "numeric", month: "numeric", day: "numeric"});
-const assistantLabels = {java: "Java 助手", general: "通用助手"};
+const $ = id => document.getElementById(id);
+const input = $("question");
+const messages = $("messages");
+const historyList = $("history-list");
+const scrollArea = $("scroll-area");
+const modeButtons = [...document.querySelectorAll("[data-assistant]")];
+const authChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("java-agent-auth") : null;
+const labels = {java: "Java 助手", general: "通用助手"};
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {month: "numeric", day: "numeric"});
+let user = null;
+let currentType = "java";
+let sessions = {java: {turns: []}, general: {turns: []}};
+let conversations = [];
+let busy = false;
+let registering = false;
+let legacy = [];
 
-function addMessage(container, role, label, content, sources = []) {
+async function request(path, body) {
+    const headers = {};
+    if (user) headers["X-Assistant-Account"] = user.username;
+    const options = {headers};
+    if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        options.method = "POST";
+        options.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, options);
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const error = new Error(data.error || "请求失败，请重试。");
+        error.status = response.status;
+        throw error;
+    }
+    return response;
+}
+
+async function json(path, body) {
+    const response = await request(path, body);
+    return response.json();
+}
+
+function showNotice(message, error = false) {
+    $("notice").hidden = !message;
+    $("notice").textContent = message || "";
+    $("notice").dataset.error = String(error);
+}
+
+function showAuth(error) {
+    user = null;
+    sessions = {java: {turns: []}, general: {turns: []}};
+    conversations = [];
+    messages.replaceChildren();
+    historyList.replaceChildren();
+    input.value = "";
+    setSidebar(false);
+    $("app-view").hidden = true;
+    $("boot-state").hidden = true;
+    $("auth-view").hidden = false;
+    $("auth-form").reset();
+    setAuthMode(false);
+    if (error) authError(error);
+}
+
+function authError(message) {
+    $("auth-error").textContent = message || "";
+    $("auth-error").hidden = !message;
+}
+
+function setAuthMode(create) {
+    registering = create;
+    $("auth-title").textContent = create ? "创建账号" : "登录";
+    $("auth-description").textContent = create ? "用户名使用字母、数字或下划线，密码至少 12 个字符。" : "登录后可查看你的历史对话。";
+    $("auth-submit").textContent = create ? "创建并登录" : "登录";
+    $("auth-toggle").textContent = create ? "返回登录" : "创建账号";
+    $("password").autocomplete = create ? "new-password" : "current-password";
+    $("password").minLength = create ? 12 : 0;
+    $("password").value = "";
+    authError();
+}
+
+function reportError(error) {
+    if (error.status === 401) {
+        showAuth(error.message);
+    } else {
+        showNotice(error.message || "请求失败，请重试。", true);
+    }
+}
+
+async function refreshConnection() {
+    const button = $("connection");
+    button.dataset.state = "checking";
+    $("connection-label").textContent = "正在检查模型";
+    try {
+        const config = await json("/api/config");
+        button.dataset.state = config.modelReady ? "ready" : "offline";
+        $("connection-label").textContent = config.modelReady ? "已检测到模型" : "未检测到模型";
+        $("model-name").textContent = config.model;
+        $("auth-toggle").hidden = !config.registrationEnabled;
+    } catch {
+        button.dataset.state = "offline";
+        $("connection-label").textContent = "无法检查模型";
+    }
+}
+
+function rememberSelection() {
+    if (!user) return;
+    try {
+        sessionStorage.setItem("java-agent.active." + user.username, JSON.stringify({
+            type: currentType, java: sessions.java.id, general: sessions.general.id
+        }));
+    } catch {
+        // The saved conversations remain accessible from the sidebar.
+    }
+}
+
+async function enterApp(account) {
+    user = account;
+    $("account-name").textContent = user.username;
+    $("avatar").textContent = user.username.slice(0, 1).toUpperCase();
+    $("boot-state").hidden = true;
+    $("auth-view").hidden = true;
+    $("app-view").hidden = false;
+    showNotice();
+    legacy = readLegacyConversations();
+    $("import-history").hidden = legacy.length === 0;
+    setBusy(true, "正在加载对话…");
+    try {
+        await refreshHistory();
+        let selection;
+        try {
+            selection = JSON.parse(sessionStorage.getItem("java-agent.active." + user.username));
+        } catch {
+            selection = null;
+        }
+        currentType = selection?.type === "general" ? "general" : "java";
+        const ids = Object.keys(sessions).filter(type => conversations.some(item => item.type === type && item.id === selection?.[type]));
+        for (const type of ids) {
+            const detail = await json("/api/conversations/" + selection[type]);
+            sessions[type] = {id: detail.conversation.id, turns: detail.turns};
+        }
+    } catch (error) {
+        reportError(error);
+    } finally {
+        setBusy(false);
+        if (user) showConversation();
+    }
+}
+
+function setBusy(value, message = "正在回答…") {
+    busy = value;
+    for (const control of [...modeButtons, $("send"), $("new-chat"), $("logout"), $("import-history")]) {
+        control.disabled = value;
+    }
+    historyList.querySelectorAll("button").forEach(button => { button.disabled = value; });
+    $("form-status").textContent = value ? message : "Enter 发送 · Shift + Enter 换行";
+}
+
+function setSidebar(open) {
+    $("sidebar").dataset.open = String(open);
+    $("history-toggle").setAttribute("aria-expanded", String(open));
+}
+
+function renderHistory() {
+    const selected = sessions[currentType].id;
+    $("history-empty").hidden = conversations.length !== 0;
+    historyList.replaceChildren();
+    for (const item of conversations) {
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.conversation = item.id;
+        button.disabled = busy;
+        if (item.id === selected) button.setAttribute("aria-current", "true");
+        const title = document.createElement("span");
+        title.className = "history-title";
+        title.textContent = item.title;
+        const meta = document.createElement("span");
+        meta.className = "history-meta";
+        meta.textContent = labels[item.type] + " · " + dateFormat.format(item.updatedAt);
+        button.append(title, meta);
+        row.append(button);
+        historyList.append(row);
+    }
+}
+
+async function refreshHistory() {
+    conversations = await json("/api/conversations");
+    renderHistory();
+}
+
+function addMessage(role, label) {
     const article = document.createElement("article");
     article.className = "message " + role;
     const title = document.createElement("div");
     title.className = "message-label";
     title.textContent = label;
     article.append(title);
-    const sections = role === "assistant" ? content.split("```") : [content];
-    sections.forEach((section, index) => {
+    messages.append(article);
+    return article;
+}
+
+function addText(article, text, className) {
+    const block = document.createElement("p");
+    if (className) block.className = className;
+    block.textContent = text;
+    article.append(block);
+    return block;
+}
+
+function addAnswer(reply, type) {
+    const sources = reply.sources || [];
+    const title = reply.mode === "knowledge" ? "内置知识条目"
+        : reply.mode === "unavailable" ? "模型回答未完成" : type === "java" && !sources.length ? "模型回答" : labels[type];
+    const article = addMessage("assistant", title);
+    reply.answer.split("```").forEach((part, index) => {
         if (index % 2 === 1) {
-            const block = document.createElement("pre");
+            const pre = document.createElement("pre");
             const code = document.createElement("code");
-            code.textContent = section.replace(/^[\w+-]*\r?\n/, "").trimEnd();
-            block.append(code);
-            article.append(block);
-        } else if (section.trim()) {
-            const paragraph = document.createElement("p");
-            paragraph.textContent = section.trim();
-            article.append(paragraph);
+            code.textContent = part.replace(/^[\w+-]*\r?\n/, "").trimEnd();
+            pre.append(code);
+            article.append(pre);
+        } else if (part.trim()) {
+            addText(article, part.trim());
         }
     });
     if (sources.length) {
@@ -64,238 +240,246 @@ function addMessage(container, role, label, content, sources = []) {
         }
         article.append(links);
     }
-    container.append(article);
-    return article;
-}
-
-async function refreshConnection() {
-    connection.dataset.state = "checking";
-    connectionLabel.textContent = "正在检查模型";
-    try {
-        const response = await fetch("/api/config");
-        if (!response.ok) throw new Error();
-        const config = await response.json();
-        connection.dataset.state = config.modelReady ? "ready" : "offline";
-        connectionLabel.textContent = config.modelReady ? "已检测到本地模型" : "未检测到本地模型";
-        modelName.textContent = config.model;
-    } catch {
-        connection.dataset.state = "offline";
-        connectionLabel.textContent = "无法检查模型";
-    }
-}
-
-function setPending(value) {
-    pending = value;
-    send.disabled = value;
-    controls.forEach(control => { control.disabled = value; });
-    historyList.querySelectorAll("button").forEach(button => { button.disabled = value; });
-    status.textContent = value ? "正在回答…" : "Enter 发送 · Shift + Enter 换行";
-}
-
-function scrollToLatest() {
-    window.scrollTo(0, document.documentElement.scrollHeight);
-}
-
-function renderHistory() {
-    const conversations = conversationStore.list();
-    const focusedId = historyList.contains(document.activeElement) ? document.activeElement.dataset.conversation : null;
-    historyList.replaceChildren();
-    historyEmpty.hidden = conversations.length > 0;
-    for (const conversation of conversations) {
-        const first = conversation.turns[0];
-        const last = conversation.turns.at(-1);
-        const row = document.createElement("li");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.disabled = pending;
-        button.dataset.conversation = conversation.id;
-        if (conversation.id === sessions[assistantType].id) button.setAttribute("aria-current", "true");
-        const title = document.createElement("span");
-        title.className = "history-title";
-        title.textContent = first.question.replace(/\s+/g, " ").trim();
-        const meta = document.createElement("span");
-        meta.className = "history-meta";
-        meta.textContent = assistantLabels[conversation.type] + " · " + historyDateFormat.format(last.time);
-        button.append(title, meta);
-        row.append(button);
-        historyList.append(row);
-        if (conversation.id === focusedId && !pending) button.focus({preventScroll: true});
-    }
-}
-
-function addReply(messages, reply) {
-    const article = addMessage(messages, reply.role, reply.label, reply.content, reply.sources || []);
-    if (reply.modelError) {
-        const details = document.createElement("p");
-        details.className = "model-error";
-        details.textContent = reply.modelError;
-        article.append(details);
-    }
-    return article;
+    if (reply.modelError) addText(article, reply.modelError, "model-error");
 }
 
 function renderConversation() {
-    const session = sessions[assistantType];
-    const turns = conversationStore.get(session.id)?.turns || [];
-    session.messages.replaceChildren();
-    session.welcome.hidden = turns.length > 0;
+    const {turns} = sessions[currentType];
+    messages.replaceChildren();
+    $("welcome").hidden = turns.length > 0;
     for (const turn of turns) {
-        addMessage(session.messages, "user", "你", turn.question);
-        if (turn.reply) addReply(session.messages, turn.reply);
+        addText(addMessage("user", "你"), turn.question);
+        if (turn.reply) {
+            addAnswer(turn.reply, currentType);
+        } else {
+            addText(addMessage("assistant", labels[currentType]), "这条问题暂无已保存的回答。");
+        }
+    }
+    scrollArea.scrollTop = scrollArea.scrollHeight;
+}
+
+function showConversation() {
+    const javaMode = currentType === "java";
+    modeButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.assistant === currentType)));
+    $("java-suggestions").hidden = !javaMode;
+    $("general-suggestions").hidden = javaMode;
+    $("welcome-title").textContent = javaMode ? "今天想学点什么？" : "今天想聊点什么？";
+    $("welcome-description").textContent = javaMode ? "提问 Java 原理、贴一段代码，或者从下面挑一个知识点开始。"
+        : "可以请助手起草文字、制定学习计划，或回答日常知识问题。";
+    input.placeholder = javaMode ? "输入 Java 问题…" : "输入你的问题…";
+    input.value = sessions[currentType].draft || "";
+    renderConversation();
+    renderHistory();
+    rememberSelection();
+}
+
+async function openConversation(id) {
+    if (busy) return;
+    setBusy(true, "正在加载对话…");
+    showNotice();
+    try {
+        const {conversation, turns} = await json("/api/conversations/" + id);
+        sessions[currentType].draft = input.value;
+        const previous = sessions[conversation.type];
+        sessions[conversation.type] = {id, turns, draft: previous.id === id ? previous.draft : ""};
+        currentType = conversation.type;
+        setSidebar(false);
+        showConversation();
+    } catch (error) {
+        reportError(error);
+    } finally {
+        setBusy(false);
     }
 }
 
-function saveSelection() {
+async function consume(response, onEvent) {
+    if (!response.body) throw new Error("当前浏览器无法读取流式回复，请更新浏览器。");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
     try {
-        sessionStorage.setItem(selectionKey, JSON.stringify({type: assistantType, java: sessions.java.id, general: sessions.general.id}));
-    } catch {
-        // History entries can still be opened manually.
+        while (true) {
+            const {value, done} = await reader.read();
+            buffer += decoder.decode(value, {stream: !done});
+            let newline;
+            while ((newline = buffer.indexOf("\n")) !== -1) {
+                const line = buffer.slice(0, newline);
+                buffer = buffer.slice(newline + 1);
+                if (line.trim()) onEvent(JSON.parse(line));
+            }
+            if (done) {
+                if (buffer.trim()) onEvent(JSON.parse(buffer));
+                return;
+            }
+        }
+    } finally {
+        reader.releaseLock();
     }
 }
 
 async function ask(question) {
-    if (pending || !question) return;
-    const type = assistantType;
+    if (busy || !question || !user) return;
+    const type = currentType;
     const session = sessions[type];
-    const {welcome, messages} = session;
-    const turns = conversationStore.get(session.id)?.turns || [];
-    const history = turns.filter(turn => turn.reply?.includeInContext).slice(-4).flatMap(turn => [
-        {role: "user", content: turn.question},
-        {role: "assistant", content: turn.reply.content.slice(0, 4000)}
-    ]);
-    if (!session.id) session.id = crypto.randomUUID();
-    const turn = {id: crypto.randomUUID(), conversationId: session.id, type, time: Date.now(), question, reply: null};
-    welcome.hidden = true;
-    addMessage(messages, "user", "你", question);
+    const requestId = crypto.randomUUID();
+    const pending = {id: requestId, question, reply: null};
+    let finished = false;
+    let started = false;
+    let streamed = "";
+    let unsaved = null;
+
+    showNotice();
+    setBusy(true);
+    session.draft = "";
     input.value = "";
-    setPending(true);
-    const questionSaved = conversationStore.save(turn);
-    storageWarning.hidden = storageWarning.hidden && questionSaved;
-    saveSelection();
-    renderHistory();
-    scrollToLatest();
+    $("welcome").hidden = true;
+    addText(addMessage("user", "你"), question);
+    const responseView = addMessage("assistant", labels[type]);
+    const live = document.createTextNode("");
+    addText(responseView, "", "stream-text").append(live);
+    scrollArea.scrollTop = scrollArea.scrollHeight;
     try {
-        const response = await fetch("/api/chat", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({question, assistantType: type, history})
+        const response = await request("/api/chat", {question, assistantType: type, conversationId: session.id, requestId});
+        await consume(response, event => {
+            if (event.type === "start") {
+                started = true;
+                session.id = event.conversation.id;
+                session.turns.push(event.turn);
+                rememberSelection();
+            } else if (event.type === "delta") {
+                const nearEnd = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 115;
+                streamed += event.content;
+                live.appendData(event.content);
+                if (nearEnd) scrollArea.scrollTop = scrollArea.scrollHeight;
+            } else if (event.type === "done") {
+                finished = true;
+                session.turns[session.turns.length - 1] = event.turn;
+            } else if (event.type === "error") {
+                finished = true;
+                unsaved = event.answer;
+                showNotice(event.message, true);
+            }
         });
-        const reply = await response.json();
-        if (!response.ok) throw new Error(reply.error || "请求失败，请重试。");
-        const modelLabel = type === "general" ? "通用助手" : reply.sources.length ? "Java 知识助手" : "模型回答";
-        const mode = {
-            model: modelLabel,
-            knowledge: "内置知识条目",
-            unavailable: "模型回答失败"
-        };
-        turn.reply = {role: "assistant", label: mode[reply.mode] || modelLabel, content: reply.answer,
-            sources: reply.sources, modelError: reply.modelError, includeInContext: reply.mode !== "unavailable"};
-        const article = addReply(messages, turn.reply);
-        if (reply.mode === "unavailable") {
+        if (!finished) throw new Error("连接中断。可以在历史对话中重新打开这条消息。");
+        if (session.turns.at(-1)?.reply?.mode === "unavailable" && !input.value.trim()) input.value = question;
+    } catch (error) {
+        if (error.status === 401) {
+            reportError(error);
+        } else {
+            showNotice(error.message || "连接中断。", true);
+            if (!started) session.turns.push(pending);
+            if (streamed) unsaved = {answer: streamed, mode: "unavailable", sources: []};
             if (!input.value.trim()) input.value = question;
         }
-        if (article.getBoundingClientRect().height > window.innerHeight / 2) {
-            article.scrollIntoView({block: "start"});
-        } else {
-            scrollToLatest();
-        }
-    } catch (error) {
-        turn.reply = {role: "error", label: "回答失败", content: error.message || "请检查服务后重试。"};
-        addReply(messages, turn.reply);
-        if (!input.value.trim()) input.value = question;
-        scrollToLatest();
     } finally {
-        const replySaved = conversationStore.save(turn);
-        storageWarning.hidden = storageWarning.hidden && replySaved;
-        setPending(false);
+        if (user) {
+            renderConversation();
+            if (unsaved) {
+                const last = messages.lastElementChild;
+                if (last) last.remove();
+                addAnswer(unsaved, type);
+                scrollArea.scrollTop = scrollArea.scrollHeight;
+            }
+            try {
+                if (started) await refreshHistory();
+            } catch (error) {
+                reportError(error);
+            }
+        }
+        setBusy(false);
     }
 }
 
-function showAssistant(type) {
-    assistantType = type;
-    const session = sessions[type];
-    for (const [key, item] of Object.entries(sessions)) item.panel.hidden = key !== type;
-    assistantButtons.forEach(button => {
-        button.setAttribute("aria-pressed", String(button.dataset.assistant === type));
-    });
-    const javaMode = type === "java";
-    topics.hidden = !javaMode;
-    questionLabel.textContent = javaMode ? "Java 问题" : "通用问题";
-    input.placeholder = javaMode ? "输入你的 Java 问题…" : "输入你的问题…";
-    input.value = session.draft;
-    renderConversation();
-    renderHistory();
-    saveSelection();
-    if (session.messages.childElementCount) {
-        scrollToLatest();
-    } else {
-        window.scrollTo(0, 0);
+async function importHistory() {
+    if (busy || !legacy.length) return;
+    if (!window.confirm("将此浏览器中的 " + legacy.length + " 个旧对话导入账号 " + user.username + "？")) return;
+    setBusy(true, "正在导入旧对话…");
+    showNotice();
+    try {
+        for (const group of legacy) {
+            const {turns, ...reference} = group;
+            for (let index = 0; index < turns.length; index += 3) {
+                await json("/api/conversations/import", {...reference, turns: turns.slice(index, index + 3)});
+            }
+        }
+        await refreshHistory();
+        showNotice("已将旧对话导入当前账号。");
+    } catch (error) {
+        reportError(error);
+    } finally {
+        setBusy(false);
     }
 }
 
-function switchAssistant(type) {
-    if (type === assistantType || pending) return;
-    sessions[assistantType].draft = input.value;
-    showAssistant(type);
-}
-
-function reset() {
-    const session = sessions[assistantType];
-    session.id = null;
-    session.draft = "";
-    showAssistant(assistantType);
-    input.focus();
-}
-
+$("auth-toggle").addEventListener("click", () => setAuthMode(!registering));
+$("auth-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    authError();
+    $("auth-submit").disabled = true;
+    $("auth-toggle").disabled = true;
+    const credentials = {username: $("username").value, password: $("password").value};
+    try {
+        const account = await json(registering ? "/api/auth/register" : "/api/auth/login", credentials);
+        $("auth-form").reset();
+        authChannel?.postMessage("session-changed");
+        await enterApp(account);
+    } catch (error) {
+        authError(error.message);
+    } finally {
+        $("auth-submit").disabled = false;
+        $("auth-toggle").disabled = false;
+    }
+});
+$("logout").addEventListener("click", async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+        await json("/api/auth/logout", {});
+        showAuth();
+        authChannel?.postMessage("session-changed");
+    } catch (error) {
+        reportError(error);
+    } finally {
+        setBusy(false);
+    }
+});
+if (authChannel) authChannel.onmessage = () => window.location.reload();
+$("connection").addEventListener("click", refreshConnection);
+$("history-toggle").addEventListener("click", () => setSidebar($("history-toggle").getAttribute("aria-expanded") !== "true"));
+$("import-history").addEventListener("click", importHistory);
 historyList.addEventListener("click", event => {
     const button = event.target.closest("[data-conversation]");
-    if (!button || pending) return;
-    const conversation = conversationStore.get(button.dataset.conversation);
-    if (!conversation) return;
-    sessions[assistantType].draft = input.value;
-    const session = sessions[conversation.type];
-    if (session.id !== conversation.id) session.draft = "";
-    session.id = conversation.id;
-    if (mobile.matches) historyPanel.open = false;
-    showAssistant(conversation.type);
+    if (button) openConversation(button.dataset.conversation);
 });
-
-conversationStore.onChange(id => {
-    renderHistory();
-    if (sessions[assistantType].id === id) renderConversation();
+$("new-chat").addEventListener("click", () => {
+    if (busy) return;
+    sessions[currentType] = {turns: []};
+    showNotice();
+    showConversation();
+    setSidebar(false);
+    input.focus();
 });
-
-form.addEventListener("submit", event => {
+modeButtons.forEach(button => button.addEventListener("click", () => {
+    if (busy || button.dataset.assistant === currentType) return;
+    sessions[currentType].draft = input.value;
+    currentType = button.dataset.assistant;
+    showNotice();
+    showConversation();
+}));
+document.querySelectorAll("[data-question]").forEach(button => button.addEventListener("click", () => {
+    if (busy) return;
+    input.value = button.dataset.question;
+    input.focus();
+}));
+$("chat-form").addEventListener("submit", event => {
     event.preventDefault();
     ask(input.value.trim());
 });
 input.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        form.requestSubmit();
+        $("chat-form").requestSubmit();
     }
 });
-controls.forEach(button => button.addEventListener("click", () => {
-    const question = button.dataset.question;
-    if (button.dataset.assistant) {
-        switchAssistant(button.dataset.assistant);
-    } else if (question) {
-        input.value = question;
-        input.focus();
-    } else {
-        reset();
-    }
-}));
-connection.addEventListener("click", refreshConnection);
-historyPanel.open = !mobile.matches;
-try {
-    const selection = JSON.parse(sessionStorage.getItem(selectionKey));
-    for (const type of Object.keys(sessions)) {
-        if (conversationStore.get(selection?.[type])?.type === type) sessions[type].id = selection[type];
-    }
-    if (selection?.type === "general") assistantType = "general";
-} catch {
-    // The history list remains available when there is no saved selection.
-}
-showAssistant(assistantType);
 refreshConnection();
+json("/api/auth/me").then(enterApp).catch(error => showAuth(error.status === 401 ? null : error.message));

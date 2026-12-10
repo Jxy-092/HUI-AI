@@ -10,63 +10,78 @@
     <script src="/app.js" defer></script>
 </head>
 <body>
-    <div class="layout">
-        <div class="mobile-bar"><span>Java 知识助手</span><button id="mobile-reset" type="button">新对话</button></div>
-        <aside class="sidebar" aria-label="会话与主题">
-            <div class="brand"><span class="brand-icon" aria-hidden="true">J</span><span>Java 知识助手</span></div>
+    <main id="auth-view" class="auth-view" hidden>
+        <section class="auth-card" aria-labelledby="auth-title">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">J</span><span>Java 知识助手</span></div>
+            <h1 id="auth-title">登录</h1>
+            <p id="auth-description">登录后可查看你的历史对话。</p>
+            <form id="auth-form" class="auth-form">
+                <label for="username">用户名</label>
+                <input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" required autofocus>
+                <label for="password">密码</label>
+                <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+                <p id="auth-error" class="form-error" role="alert" hidden></p>
+                <button class="primary" id="auth-submit" type="submit">登录</button>
+            </form>
+            <button class="text-button" id="auth-toggle" type="button" hidden>创建账号</button>
+        </section>
+    </main>
+    <div id="boot-state" class="boot-state" role="status">正在打开 Java 知识助手…</div>
+
+    <div id="app-view" class="layout" hidden>
+        <aside id="sidebar" class="sidebar" aria-label="会话与账号">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">J</span><span>Java 知识助手</span></div>
             <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">＋</span> 新对话</button>
-            <details class="conversation-history" id="conversation-history" open>
-                <summary>历史对话</summary>
+            <section class="history" aria-labelledby="history-heading">
+                <h2 id="history-heading">历史对话</h2>
                 <p id="history-empty">暂无历史对话</p>
                 <ol id="history-list" aria-label="已保存的对话"></ol>
-            </details>
-            <nav class="topics" id="java-topics" aria-label="常用主题">
-                <h2>常用主题</h2>
-                <button type="button" data-question="Java 8 中 HashMap 如何处理哈希冲突？">集合与数据结构</button>
-                <button type="button" data-question="Java 线程池的任务什么时候入队，什么时候创建新线程？">并发与线程池</button>
-                <button type="button" data-question="JVM 的堆、栈和元空间各存放什么？">JVM 与内存</button>
-                <button type="button" data-question="Spring @Transactional 自调用为什么可能失效？">Spring 与事务</button>
-                <button type="button" data-question="怎么排查 Maven 传递依赖的版本冲突？">Maven 与依赖管理</button>
-            </nav>
-            <button class="connection" id="connection" type="button" data-state="checking" title="点击重新检查模型连接">
-                <span class="status-dot" aria-hidden="true"></span>
-                <span><strong id="connection-label">正在检查模型</strong><small id="model-name">Ollama</small></span>
-            </button>
+            </section>
+            <button id="import-history" class="sidebar-action" type="button" hidden>导入浏览器中的旧对话</button>
+            <div class="account">
+                <span class="avatar" id="avatar" aria-hidden="true"></span>
+                <span id="account-name"></span>
+                <button class="sidebar-action" id="logout" type="button">退出</button>
+            </div>
         </aside>
         <main class="workspace">
-            <section class="conversation" aria-label="聊天内容">
-                <div id="java-chat">
-                    <div id="welcome" class="welcome">
-                        <h1>今天想学点什么？</h1>
-                        <p>提问 Java 原理、贴一段代码，或者从下面挑一个知识点开始。</p>
-                        <div class="suggestions">
-                            <button type="button" data-question="ArrayList 和 LinkedList 有什么区别？"><strong>ArrayList 和 LinkedList</strong><span>比较查询、插入和删除的开销</span></button>
-                            <button type="button" data-question="为什么 volatile 不能保证 count++ 的原子性？"><strong>volatile 与原子性</strong><span>理解多线程计数为什么会丢失更新</span></button>
-                            <button type="button" data-question="Java 8 怎么用 Stream 过滤列表？给我一个例子。"><strong>Java 8 Stream</strong><span>用可运行的例子理解过滤和收集</span></button>
-                            <button type="button" data-question="Spring @Transactional 在什么情况下会失效？"><strong>Spring 事务失效</strong><span>从代理、异常和事务配置入手排查</span></button>
-                        </div>
-                    </div>
-                    <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Java 对话消息"></div>
-                </div>
-                <div id="general-chat" hidden>
-                    <div class="welcome">
-                        <h1>今天想聊点什么？</h1>
-                        <p>可以请助手写周报、润色文字、制定学习计划，或回答日常知识问题。</p>
-                    </div>
-                    <div class="messages" role="log" aria-live="polite" aria-label="通用对话消息"></div>
-                </div>
-            </section>
-            <form id="chat-form" class="composer">
+            <header class="workspace-header">
+                <button id="history-toggle" class="mobile-history" type="button" aria-controls="sidebar" aria-expanded="false">历史</button>
                 <div class="assistant-switch" role="group" aria-label="助手模式">
                     <button type="button" data-assistant="java" aria-pressed="true">Java 助手</button>
                     <button type="button" data-assistant="general" aria-pressed="false">通用助手</button>
                 </div>
-                <label id="question-label" class="sr-only" for="question">Java 问题</label>
-                <textarea id="question" name="question" rows="2" maxlength="2000" placeholder="输入你的 Java 问题…" required></textarea>
-                <p id="storage-warning" class="storage-warning" role="status" hidden>浏览器无法保存部分对话，这些消息只保留在当前页面。</p>
+                <button class="connection" id="connection" type="button" data-state="checking" title="点击重新检查模型连接">
+                    <span class="status-dot" aria-hidden="true"></span><span id="connection-label">正在检查模型</span>
+                    <small id="model-name"></small>
+                </button>
+            </header>
+            <div id="notice" class="notice" role="status" hidden></div>
+            <section id="scroll-area" class="scroll-area" aria-label="聊天内容">
+                <div class="conversation">
+                    <div id="welcome" class="welcome">
+                        <h1 id="welcome-title">今天想学点什么？</h1>
+                        <p id="welcome-description">提问 Java 原理、贴一段代码，或者从下面挑一个知识点开始。</p>
+                        <div class="suggestions" id="java-suggestions">
+                            <button type="button" data-question="ArrayList 和 LinkedList 有什么区别？"><strong>集合与数据结构</strong><span>比较 ArrayList 和 LinkedList</span></button>
+                            <button type="button" data-question="为什么 volatile 不能保证 count++ 的原子性？"><strong>并发与线程池</strong><span>理解 volatile 和原子性</span></button>
+                            <button type="button" data-question="Java 8 怎么用 Stream 过滤列表？给我一个例子。"><strong>Java 8 Stream</strong><span>用代码示例练习筛选与收集</span></button>
+                            <button type="button" data-question="Spring @Transactional 在什么情况下会失效？"><strong>Spring 事务</strong><span>排查注解失效的常见原因</span></button>
+                        </div>
+                        <div class="suggestions" id="general-suggestions" hidden>
+                            <button type="button" data-question="帮我起草一份开发周报模板。"><strong>写一份开发周报</strong><span>整理进度、风险和下周安排</span></button>
+                            <button type="button" data-question="帮我安排一周的 Java 学习计划。"><strong>制定学习计划</strong><span>把目标拆成每天的练习</span></button>
+                        </div>
+                    </div>
+                    <div id="messages" class="messages" role="log" aria-live="polite" aria-label="对话消息"></div>
+                </div>
+            </section>
+            <form id="chat-form" class="composer">
+                <label class="sr-only" for="question">问题</label>
+                <textarea id="question" name="question" rows="2" maxlength="2000" placeholder="输入 Java 问题…" required></textarea>
                 <div class="composer-footer">
                     <span id="form-status" role="status">Enter 发送 · Shift + Enter 换行</span>
-                    <button id="send" type="submit">发送 <span aria-hidden="true">↑</span></button>
+                    <button id="send" class="primary" type="submit">发送 <span aria-hidden="true">↑</span></button>
                 </div>
             </form>
         </main>
