@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import AnswerControls from "./AnswerControls.vue";
+import AnswerIcon from "./AnswerIcon.vue";
 import ChatMessage from "./ChatMessage.vue";
 
 const props = defineProps({
@@ -30,15 +31,18 @@ function move(distance) {
         <ChatMessage v-if="live" :type="type" :text="live.text" streaming />
         <template v-else>
             <ChatMessage :type="type" :reply="selected.reply" />
-            <div v-if="versions.length > 1" class="answer-versions" aria-label="回答版本">
-                <button type="button" aria-label="上一个版本" :disabled="index < 1" @click="move(-1)">‹</button>
-                <span>版本 {{ index + 1 }} / {{ versions.length }}</span>
-                <button type="button" aria-label="下一个版本" :disabled="index >= versions.length - 1" @click="move(1)">›</button>
-            </div>
             <AnswerControls :key="selected.version" :conversation-id="conversationId" :turn-id="turn.id"
                 :username="username" :version="selected.version" :reply="selected.reply" :feedback="selected.feedback"
                 :disabled="disabled" @retry="emit('retry')" @feedback="(version, value) => emit('feedback', version, value)"
-                @error="emit('error', $event)" />
+                @error="emit('error', $event)">
+                <div v-if="versions.length > 1" class="answer-versions" role="group" aria-label="回答版本">
+                    <button type="button" aria-label="上一个版本" :disabled="index < 1" @click="move(-1)"><AnswerIcon name="back" /></button>
+                    <span>版本 {{ index + 1 }} / {{ versions.length }}</span>
+                    <button type="button" aria-label="下一个版本" :disabled="index >= versions.length - 1" @click="move(1)">
+                        <AnswerIcon name="next" />
+                    </button>
+                </div>
+            </AnswerControls>
         </template>
     </div>
 </template>

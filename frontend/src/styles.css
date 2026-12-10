@@ -157,18 +157,29 @@ h1, h2, p { margin: 0; }
     .suggestions { grid-template-columns: 1fr; }
 }
 
-.answer-block { display: grid; gap: .35rem; min-width: 0; }
-.answer-actions, .answer-versions { display: flex; align-items: center; flex-wrap: wrap; gap: .28rem; padding-inline: .25rem; }
-.answer-actions button, .answer-versions button, .dialog-actions button:not(.primary) {
-    border: 1px solid transparent; border-radius: .42rem; padding: .32rem .46rem;
-    background: transparent; color: var(--muted); font-size: .77rem; line-height: 1.4;
+.answer-block { display: grid; gap: .45rem; min-width: 0; }
+.answer-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem .75rem; }
+.answer-actions, .answer-versions { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.answer-icon { width: 1rem; height: 1rem; flex: 0 0 1rem; }
+.answer-action, .answer-versions button, .dialog-actions button:not(.primary), .feedback-options button {
+    display: inline-flex; align-items: center; justify-content: center; gap: .32rem; min-height: 2rem;
+    border: 1px solid var(--edge); border-radius: .48rem; padding: .32rem .52rem;
+    background: var(--surface); color: var(--muted); font-size: .76rem; line-height: 1.4;
 }
-.answer-actions button:hover, .answer-versions button:hover, .dialog-actions button:not(.primary):hover {
-    background: var(--surface); border-color: var(--edge); color: var(--accent);
+.answer-action:not(:disabled):hover, .answer-versions button:not(:disabled):hover,
+.dialog-actions button:not(.primary):hover, .feedback-options button:not(:disabled):hover {
+    background: var(--tint); color: var(--accent);
 }
-.answer-actions button[aria-pressed="true"] { color: var(--accent); background: var(--tint); font-weight: 740; }
+.answer-action[aria-pressed="true"], .feedback-options button[aria-pressed="true"] {
+    color: var(--accent); background: var(--tint); border-color: #aecbb5; font-weight: 740;
+}
+.answer-versions { flex-wrap: nowrap; }
+.answer-versions button { padding: .3rem; min-width: 2rem; }
+.answer-versions button:disabled { cursor: default; }
 .answer-action-notice, .answer-versions span { color: var(--muted); font-size: .75rem; }
-.answer-action-notice { margin-left: .25rem; }
+.answer-versions span { white-space: nowrap; }
+.answer-action-notice { display: flex; align-items: center; gap: .32rem; margin: 0 0 0 .18rem; color: var(--accent); }
+.answer-action-notice .answer-icon { width: .87rem; height: .87rem; flex-basis: .87rem; }
 .answer-dialog {
     width: min(calc(100% - 1.5rem), 27rem); max-height: 86vh; padding: 1.25rem; border: 1px solid var(--edge);
     border-radius: .85rem; background: var(--surface); color: inherit; box-shadow: 0 1.3rem 4rem #172f233c;
@@ -179,11 +190,16 @@ h1, h2, p { margin: 0; }
 .answer-dialog p { color: var(--muted); line-height: 1.55; font-size: .84rem; }
 .answer-dialog p.form-error { color: var(--error); }
 .answer-dialog label { gap: .3rem; font-size: .83rem; }
-.answer-dialog input, .answer-dialog select, .answer-dialog textarea {
+.answer-dialog input, .answer-dialog textarea {
     width: 100%; padding: .55rem; border: 1px solid var(--edge); border-radius: .5rem; color: inherit;
     background: #fcfdfa; font: inherit;
 }
 .answer-dialog textarea { resize: vertical; }
+.feedback-options { display: flex; flex-wrap: wrap; gap: .42rem; }
+.feedback-options button { min-height: 2.15rem; padding: .3rem .68rem; }
+.share-scope { padding: .55rem .65rem; border-radius: .5rem; background: var(--tint); }
+.share-link { display: grid; gap: .42rem; }
+.share-link a { justify-self: start; color: var(--accent); font-size: .8rem; text-underline-offset: .17em; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .35rem; margin-top: .25rem; }
 .dialog-actions .primary { font-size: .83rem; }
 .clipboard-buffer { position: fixed; left: -9999px; top: 0; }
@@ -191,3 +207,8 @@ h1, h2, p { margin: 0; }
 .shared-view header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: 1.1rem; }
 .shared-view h1 { font-size: 1.6rem; }
 .shared-view a { color: var(--accent); }
+
+@media (pointer: coarse) {
+    .answer-action, .answer-versions button, .feedback-options button { min-height: 2.5rem; }
+    .answer-versions button { min-width: 2.5rem; }
+}

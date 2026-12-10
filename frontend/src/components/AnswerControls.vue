@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { json } from "../api.js";
 import { copyText } from "../clipboard.js";
+import AnswerIcon from "./AnswerIcon.vue";
 
 const props = defineProps({
     conversationId: {type: String, required: true},
@@ -25,6 +26,14 @@ const dialogError = ref("");
 const liked = computed(() => props.feedback?.rating === 1);
 const endpoint = computed(() => "/api/conversations/" + props.conversationId
     + "/turns/" + props.turnId + "/answers/" + props.version);
+const ratingOptions = [[1, "有帮助"], [-1, "没帮助"], [0, "仅留言"]];
+const actions = computed(() => [
+    {key: "like", label: "点赞", show: Boolean(props.reply), pressed: liked.value, run: like},
+    {key: "feedback", label: "反馈", show: Boolean(props.reply), run: openFeedback},
+    {key: "retry", label: "重新生成", show: true, run: () => emit("retry")},
+    {key: "copy", label: "复制", show: Boolean(props.reply?.answer), run: copyAnswer},
+    {key: "share", label: "分享", show: Boolean(props.reply?.answer) && props.reply.mode !== "unavailable", run: openShare}
+].filter(action => action.show));
 
 async function saveFeedback(body) {
     const version = props.version;
@@ -35,8 +44,10 @@ async function saveFeedback(body) {
 async function like() {
     busy.value = true;
     notice.value = "";
+    const nextRating = liked.value ? 0 : 1;
     try {
-        await saveFeedback({rating: liked.value ? 0 : 1});
+        await saveFeedback({rating: nextRating});
+        notice.value = nextRating === 1 ? "已点赞" : "已取消点赞";
     } catch (error) {
         emit("error", error);
     } finally {
@@ -133,27 +144,27 @@ async function copyLink() {
 </script>
 
 <template>
-    <div class="answer-actions" aria-label="回答操作">
-        <button v-if="reply" type="button" :disabled="disabled || busy" :aria-pressed="liked" @click="like">点赞</button>
-        <button v-if="reply" type="button" :disabled="disabled || busy" @click="openFeedback">反馈</button>
-        <button type="button" :disabled="disabled || busy" @click="emit('retry')">重新生成</button>
-        <button v-if="reply?.answer" type="button" :disabled="disabled || busy" @click="copyAnswer">复制</button>
-        <button v-if="reply?.answer && reply.mode !== 'unavailable'" type="button" :disabled="disabled || busy"
-            @click="openShare">分享</button>
-        <span v-if="notice" class="answer-action-notice" role="status">{{ notice }}</span>
+    <div class="answer-toolbar">
+        <div class="answer-actions" role="group" aria-label="回答操作">
+            <button v-for="action in actions" :key="action.key" class="answer-action" type="button"
+                :disabled="disabled || busy" :aria-pressed="action.pressed" @click="action.run">
+                <AnswerIcon :name="action.key" />
+                <span>{{ action.label }}</span>
+            </button>
+        </div>
+        <slot />
     </div>
-    <dialog ref="feedbackDialog" class="answer-dialog" aria-label="回答反馈">
+    <p v-if="notice" class="answer-action-notice" role="status"><AnswerIcon name="check" />{{ notice }}</p>
+    <dialog ref="feedbackDialog" class="answer-dialog" aria-label="回答反馈" @cancel="busy && $event.preventDefault()">
         <form @submit.prevent="submitFeedback">
             <h2>回答反馈</h2>
-            <label>
-                评价
-                <select v-model.number="rating">
-                    <option :value="0">仅填写反馈</option>
-                    <option :value="1">有帮助</option>
-                    <option :value="-1">没帮助</option>
-                </select>
+            <div class="feedback-options" role="group" aria-label="回答评价">
+                <button v-for="[value, label] in ratingOptions" :key="value" type="button"
+                    :aria-pressed="rating === value" :disabled="busy" @click="rating = value">{{ label }}</button>
+            </div>
+            <label>反馈说明
+                <textarea v-model="note" rows="4" maxlength="1000" placeholder="这条回答哪里可以改进？"></textarea>
             </label>
-            <label>反馈说明<textarea v-model="note" rows="4" maxlength="1000" placeholder="这条回答哪里可以改进？"></textarea></label>
             <p v-if="dialogError" class="form-error" role="alert">{{ dialogError }}</p>
             <div class="dialog-actions">
                 <button type="button" :disabled="busy" @click="feedbackDialog.close()">取消</button>
@@ -161,11 +172,15 @@ async function copyLink() {
             </div>
         </form>
     </dialog>
-    <dialog ref="shareDialog" class="answer-dialog" aria-label="分享回答">
+    <dialog ref="shareDialog" class="answer-dialog" aria-label="分享回答" @cancel="busy && $event.preventDefault()">
         <div class="dialog-body">
             <h2>分享回答</h2>
-            <p>持有链接的人可查看这条问题和所选的回答版本。</p>
-            <label v-if="shareLink">分享链接<input ref="shareInput" :value="shareLink" readonly @focus="$event.target.select()"></label>
+            <p class="share-scope">持有链接的人可查看这条问题和所选回答（版本 {{ version }}）。</p>
+            <div v-if="shareLink" class="share-link">
+                <label>分享链接<input ref="shareInput" :value="shareLink" readonly @focus="$event.target.select()"></label>
+                <a :href="shareLink" target="_blank" rel="noopener noreferrer">打开分享页</a>
+            </div>
+            <p v-else-if="busy" role="status">正在处理分享链接…</p>
             <p v-if="dialogError" class="form-error" role="alert">{{ dialogError }}</p>
             <div class="dialog-actions">
                 <button type="button" :disabled="busy" @click="shareDialog.close()">关闭</button>
