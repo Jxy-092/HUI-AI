@@ -67,20 +67,17 @@ final class JavaAssistant {
         messages.add(new Message("user", question));
 
         try {
-            return new Answer(ollama.chat(messages), "model", sources);
+            return new Answer(ollama.chat(messages), "model", sources, null);
         } catch (IOException error) {
-            if (!javaMode) {
-                return new Answer("目前无法调用本地模型。请确认 Ollama 已启动、模型已下载，然后重试。",
-                    "unavailable", Collections.emptyList());
-            }
+            String modelError = error.getMessage() == null ? "调用 Ollama 时发生 I/O 错误。" : error.getMessage();
+            System.err.println("Ollama 调用失败：" + modelError);
             if (articles.isEmpty()) {
-                return new Answer("目前无法调用本地模型，内置资料也没有匹配条目。"
-                    + "请确认 Ollama 已启动、模型已下载，或试试页面上的推荐问题。",
-                    "unavailable", Collections.emptyList());
+                String answer = javaMode ? "本次问题没有匹配的内置资料，模型也未能生成答案。" : "本地模型未能生成答案。";
+                return new Answer(answer, "unavailable", sources, modelError);
             }
             String notes = articles.stream().map(article -> article.title + "\n\n" + article.answer)
                 .collect(Collectors.joining("\n\n"));
-            return new Answer(notes, "knowledge", sources);
+            return new Answer(notes, "knowledge", sources, modelError);
         }
     }
 
@@ -143,11 +140,13 @@ final class JavaAssistant {
         final String answer;
         final String mode;
         final List<Source> sources;
+        final String modelError;
 
-        Answer(String answer, String mode, List<Source> sources) {
+        Answer(String answer, String mode, List<Source> sources, String modelError) {
             this.answer = answer;
             this.mode = mode;
             this.sources = sources;
+            this.modelError = modelError;
         }
     }
 

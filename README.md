@@ -30,12 +30,16 @@ java -jar target/java-knowledge-agent.jar
 | --- | --- | --- |
 | `OLLAMA_MODEL` | `qwen2.5:3b` | Ollama 对话模型名 |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama 服务地址 |
+| `OLLAMA_TIMEOUT_SECONDS` | `180` | 等待模型生成回复的读取超时，单位为秒 |
+| `OLLAMA_CPU_ONLY` | `false` | 设为 `true` 时，助手请求 Ollama 只使用 CPU 推理 |
 | `PORT` | `8080` | 助手页面端口 |
+
+页面显示「已检测到本地模型」时，表示配置的模型出现在 Ollama 的模型列表里。问答失败时，页面和 Java 启动窗口会显示生成请求的错误详情。如果 Ollama 返回 `CUDA error: device kernel image is invalid`，助手会尝试用 CPU 重新生成，成功后本次运行期间继续用 CPU。Windows PowerShell 中可在启动 Java 前设置 `$env:OLLAMA_CPU_ONLY = 'true'` 直接使用 CPU，或通过 `$env:OLLAMA_TIMEOUT_SECONDS = '300'` 给首次加载模型留出更多时间。
 
 ## 接口与知识条目
 
 `POST /api/chat` 接收 JSON，例如 `{"question":"帮我写一份开发周报","assistantType":"general","history":[]}`。`assistantType` 可选 `java` 或 `general`，省略时使用 `java`。`history` 可传当前模式最近的消息，每条含 `role` 和 `content`。
 
-响应包括 `answer`、`mode` 和 `sources`。返回模式为 `model`（模型回答）、`knowledge`（Java 内置条目）或 `unavailable`（当前问题无法作答）。通用模式和未匹配到 Java 条目的问题返回空引用列表。
+响应包括 `answer`、`mode` 和 `sources`。返回模式为 `model`（模型回答）、`knowledge`（Java 内置条目）或 `unavailable`（当前问题无法作答）。通用模式和未匹配到 Java 条目的问题返回空引用列表。调用 Ollama 失败时，响应还包含 `modelError`。
 
 维护知识条目时，编辑 [knowledge.json](src/main/resources/knowledge.json)，填写标题、关键词、答案和官方参考链接，再重新打包运行。

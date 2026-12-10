@@ -52,6 +52,7 @@ h1 { font-size: clamp(1.9rem, 4.4vw, 3.45rem); letter-spacing: -.055em; margin: 
 .message.error { border-color: #edccd0; }
 .message-label { color: var(--accent); font-size: .75rem; font-weight: 750; margin-bottom: .52rem; }
 .message p { line-height: 1.68; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message p.model-error { margin-top: .7rem; padding-top: .6rem; border-top: 1px solid var(--line); color: #8a3443; font-size: .85rem; }
 .message pre { overflow-x: auto; background: #161c2e; color: #f1f0ff; padding: .88rem; border-radius: .55rem; font-size: .88rem; }
 .references { display: flex; align-items: baseline; flex-wrap: wrap; gap: .42rem .68rem; border-top: 1px solid var(--line); padding-top: .75rem; margin-top: 1rem; font-size: .8rem; color: var(--muted); }
 .references a { color: #4c389b; text-underline-offset: .15em; }

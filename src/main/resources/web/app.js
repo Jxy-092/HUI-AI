@@ -68,7 +68,7 @@ async function refreshConnection() {
         if (!response.ok) throw new Error();
         const config = await response.json();
         connection.dataset.state = config.modelReady ? "ready" : "offline";
-        connectionLabel.textContent = config.modelReady ? "本地模型就绪" : "本地模型未就绪";
+        connectionLabel.textContent = config.modelReady ? "已检测到本地模型" : "未检测到本地模型";
         modelName.textContent = config.model;
     } catch {
         connection.dataset.state = "offline";
@@ -108,10 +108,18 @@ async function ask(question) {
         const mode = {
             model: modelLabel,
             knowledge: "内置知识条目",
-            unavailable: "本地模型未就绪"
+            unavailable: "模型回答失败"
         };
         const article = addMessage(messages, "assistant", mode[reply.mode] || modelLabel, reply.answer, reply.sources);
-        if (reply.mode !== "unavailable") {
+        if (reply.modelError) {
+            const details = document.createElement("p");
+            details.className = "model-error";
+            details.textContent = reply.modelError;
+            article.append(details);
+        }
+        if (reply.mode === "unavailable") {
+            if (!input.value.trim()) input.value = question;
+        } else {
             history.push({role: "user", content: question}, {role: "assistant", content: reply.answer.slice(0, 4000)});
             if (history.length > 8) history.splice(0, history.length - 8);
         }

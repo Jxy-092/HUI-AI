@@ -27,7 +27,10 @@ public final class Main {
     public static void main(String[] args) throws IOException {
         int port = Integer.parseInt(environment("PORT", "8080"));
         String model = environment("OLLAMA_MODEL", "qwen2.5:3b");
-        OllamaClient ollama = new OllamaClient(URI.create(environment("OLLAMA_URL", "http://127.0.0.1:11434")), model);
+        int timeoutSeconds = Integer.parseInt(environment("OLLAMA_TIMEOUT_SECONDS", "180"));
+        boolean cpuOnly = Boolean.parseBoolean(environment("OLLAMA_CPU_ONLY", "false"));
+        OllamaClient ollama = new OllamaClient(
+            URI.create(environment("OLLAMA_URL", "http://127.0.0.1:11434")), model, timeoutSeconds, cpuOnly);
         JavaAssistant assistant = new JavaAssistant(KnowledgeBase.load(), ollama);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         ExecutorService executor = Executors.newFixedThreadPool(8);
