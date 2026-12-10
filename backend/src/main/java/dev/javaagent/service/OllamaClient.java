@@ -7,7 +7,6 @@ import dev.javaagent.common.JsonSupport;
 import dev.javaagent.config.AppConfig;
 import dev.javaagent.model.ChatMessage;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 
 import javax.annotation.PostConstruct;
 
@@ -27,8 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-@Service
-public class OllamaClient {
+public class OllamaClient implements ChatModel {
     private static final int MAX_ANSWER_LENGTH = 512 * 1024;
     @Autowired
     private AppConfig config;
@@ -51,6 +49,7 @@ public class OllamaClient {
         this.cpuOnly = config.ollamaCpuOnly();
     }
 
+    @Override
     public boolean isReady() {
         try {
             JsonObject result = exchange("/api/tags", null, 1500, "application/json",
@@ -66,7 +65,8 @@ public class OllamaClient {
         return false;
     }
 
-    String chat(List<ChatMessage> messages, Consumer<String> delta) throws IOException {
+    @Override
+    public String chat(List<ChatMessage> messages, Consumer<String> delta) throws IOException {
         boolean useCpu = cpuOnly;
         StringBuilder text = new StringBuilder();
         try {

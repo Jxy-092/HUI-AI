@@ -33,7 +33,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void configureAsyncSupport(AsyncSupportConfigurer configurer) {
         configurer.setTaskExecutor(chatExecutor());
-        // Ollama already bounds inactivity between chunks. A total MVC timeout would cut off active CPU responses.
+        // Model clients bound read inactivity. A total MVC timeout would cut off active responses.
         configurer.setDefaultTimeout(0);
     }
 

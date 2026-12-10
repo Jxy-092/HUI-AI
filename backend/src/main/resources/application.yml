@@ -29,8 +29,24 @@ agent:
   auth:
     session-hours: "${APP_SESSION_HOURS:24}"
     registration-enabled: "${APP_REGISTRATION_ENABLED:true}"
+  model:
+    provider: "${MODEL_PROVIDER:ollama}"
   ollama:
     url: "${OLLAMA_URL:http://127.0.0.1:11434}"
     model: "${OLLAMA_MODEL:qwen2.5:3b}"
     timeout-seconds: "${OLLAMA_TIMEOUT_SECONDS:180}"
     cpu-only: "${OLLAMA_CPU_ONLY:false}"
+  cloud:
+    timeout-seconds: "${CLOUD_MODEL_TIMEOUT_SECONDS:180}"
+    openai:
+      base-url: "${OPENAI_BASE_URL:https://api.openai.com/v1}"
+      model: "${OPENAI_MODEL:gpt-4.1-mini}"
+      api-key: "${OPENAI_API_KEY:}"
+    deepseek:
+      base-url: "${DEEPSEEK_BASE_URL:https://api.deepseek.com}"
+      model: "${DEEPSEEK_MODEL:deepseek-flash}"
+      api-key: "${DEEPSEEK_API_KEY:}"
+    compatible:
+      base-url: "${COMPATIBLE_BASE_URL:}"
+      model: "${COMPATIBLE_MODEL:}"
+      api-key: "${COMPATIBLE_API_KEY:}"

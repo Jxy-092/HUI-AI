@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import javax.annotation.PostConstruct;
 import java.net.URI;
+import java.util.Locale;
 
 @Component
 public class AppConfig {
@@ -14,6 +15,7 @@ public class AppConfig {
 
     private URI publicOrigin;
     private URI frontendOrigin;
+    private String modelProvider;
 
     @PostConstruct
     void validate() {
@@ -29,8 +31,20 @@ public class AppConfig {
         if (sessionHours() < 1 || sessionHours() > 720) {
             throw new IllegalArgumentException("agent.auth.session-hours 需要在 1 到 720 之间。");
         }
-        if (ollamaTimeoutSeconds() < 1 || ollamaTimeoutSeconds() > 3600) {
-            throw new IllegalArgumentException("agent.ollama.timeout-seconds 需要在 1 到 3600 之间。");
+        modelProvider = environment.getProperty("agent.model.provider", "ollama").trim().toLowerCase(Locale.ROOT);
+        switch (modelProvider) {
+            case "ollama":
+            case "openai":
+            case "deepseek":
+            case "compatible":
+                break;
+            default:
+                throw new IllegalArgumentException("MODEL_PROVIDER 支持 ollama、openai、deepseek、compatible。");
+        }
+        String timeoutKey = "ollama".equals(modelProvider) ? "agent.ollama.timeout-seconds" : "agent.cloud.timeout-seconds";
+        int timeout = environment.getRequiredProperty(timeoutKey, Integer.class);
+        if (timeout < 1 || timeout > 3600) {
+            throw new IllegalArgumentException(timeoutKey + " 需要在 1 到 3600 之间。");
         }
     }
 
@@ -59,7 +73,19 @@ public class AppConfig {
     }
 
     public String model() {
-        return environment.getRequiredProperty("agent.ollama.model");
+        return "ollama".equals(modelProvider) ? environment.getRequiredProperty("agent.ollama.model") : cloudProperty("model");
+    }
+
+    public String modelProvider() {
+        return modelProvider;
+    }
+
+    public String cloudProperty(String name) {
+        return environment.getRequiredProperty("agent.cloud." + modelProvider + "." + name).trim();
+    }
+
+    public int cloudTimeoutSeconds() {
+        return environment.getRequiredProperty("agent.cloud.timeout-seconds", Integer.class);
     }
 
     public int ollamaTimeoutSeconds() {

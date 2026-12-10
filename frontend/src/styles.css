@@ -99,7 +99,7 @@ h1, h2, p { margin: 0; }
     display: flex; align-items: center; gap: .35rem; flex-shrink: 0; white-space: nowrap; padding: .45rem .6rem;
     border: 1px solid var(--edge); border-radius: 2rem; background: var(--surface); color: var(--muted); font-size: .74rem;
 }
-.connection small { border-left: 1px solid var(--edge); padding-left: .4rem; }
+.connection small { border-left: 1px solid var(--edge); padding-left: .4rem; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; }
 .connection small:empty { display: none; }
 .status-dot { width: .47rem; height: .47rem; border-radius: 50%; background: #c2843d; }
 .connection[data-state="ready"] .status-dot { background: #357f5a; }

@@ -25,6 +25,14 @@ const suggestions = {
     ]
 };
 const connectionLabels = {checking: "正在检查模型", ready: "已检测到模型", offline: "未检测到模型", failed: "无法检查模型"};
+const providerLabels = {ollama: "Ollama", openai: "OpenAI", deepseek: "DeepSeek", compatible: "兼容接口"};
+const cloudModel = computed(() => Boolean(props.config.provider) && props.config.provider !== "ollama");
+const connectionLabel = computed(() => {
+    if (cloudModel.value && props.config.state === "ready") return "云端模型已配置";
+    if (cloudModel.value && props.config.state === "offline") return "云端模型待配置";
+    return connectionLabels[props.config.state];
+});
+const modelLabel = computed(() => [providerLabels[props.config.provider], props.config.model].filter(Boolean).join(" · "));
 const activeType = ref("java");
 const sessions = reactive({java: {turns: [], draft: ""}, general: {turns: [], draft: ""}});
 const current = computed(() => sessions[activeType.value]);
@@ -282,10 +290,11 @@ function handleEnter(event) {
                     <button v-for="(label, type) in labels" :key="type" type="button" :aria-pressed="activeType === type"
                         :disabled="Boolean(status)" @click="selectAssistant(type)">{{ label }}</button>
                 </div>
-                <button class="connection" type="button" :data-state="config.state" title="点击重新检查模型连接"
+                <button class="connection" type="button" :data-state="config.state"
+                    :title="modelLabel ? modelLabel + '，点击刷新模型状态' : '点击刷新模型状态'"
                     @click="emit('refresh-model')">
-                    <span class="status-dot" aria-hidden="true"></span><span id="connection-label">{{ connectionLabels[config.state] }}</span>
-                    <small v-if="config.model">{{ config.model }}</small>
+                    <span class="status-dot" aria-hidden="true"></span><span id="connection-label">{{ connectionLabel }}</span>
+                    <small v-if="modelLabel">{{ modelLabel }}</small>
                 </button>
             </header>
             <div v-if="notice" class="notice" role="status" :data-error="String(notice.error)">{{ notice.message }}</div>

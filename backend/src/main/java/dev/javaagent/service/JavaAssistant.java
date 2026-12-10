@@ -29,7 +29,7 @@ public class JavaAssistant {
     private KnowledgeBase knowledgeBase;
 
     @Autowired
-    private OllamaClient ollama;
+    private ChatModel chatModel;
 
     public ChatAnswer answer(String question, String assistantType, List<ChatMessage> history, Consumer<String> delta) {
         boolean javaMode = "java".equals(assistantType);
@@ -51,19 +51,19 @@ public class JavaAssistant {
 
         StringBuilder partial = new StringBuilder();
         try {
-            String reply = ollama.chat(messages, chunk -> {
+            String reply = chatModel.chat(messages, chunk -> {
                 partial.append(chunk);
                 delta.accept(chunk);
             });
             return new ChatAnswer(reply, "model", sources, null);
         } catch (IOException error) {
-            String modelError = error.getMessage() == null ? "调用 Ollama 时发生 I/O 错误。" : error.getMessage();
-            System.err.println("Ollama 调用失败：" + modelError);
+            String modelError = error.getMessage() == null ? "调用模型时发生 I/O 错误。" : error.getMessage();
+            System.err.println("模型调用失败：" + modelError);
             if (partial.length() > 0) {
                 return new ChatAnswer(partial.toString(), "unavailable", sources, modelError);
             }
             if (articles.isEmpty()) {
-                String answer = javaMode ? "本次问题没有匹配的内置资料，模型也未能生成答案。" : "本地模型未能生成答案。";
+                String answer = javaMode ? "本次问题没有匹配的内置资料，模型也未能生成答案。" : "模型未能生成答案。";
                 return new ChatAnswer(answer, "unavailable", sources, modelError);
             }
             String notes = articles.stream().map(article -> article.title + "\n\n" + article.answer)

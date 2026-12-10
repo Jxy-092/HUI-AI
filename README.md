@@ -1,6 +1,6 @@
 # Java 知识助手
 
-本地运行的 Java 和通用问答助手。前端使用 Vue 3 和 Vite，后端使用 Spring Boot、MyBatis 和 MySQL。回答通过 Ollama 逐段生成，登录后可以查看个人历史并继续追问。
+本地运行的 Java 和通用问答助手。前端使用 Vue 3 和 Vite，后端使用 Spring Boot、MyBatis 和 MySQL。回答支持本地 Ollama 和云端 OpenAI、DeepSeek 流式生成，登录后可以查看个人历史并继续追问。
 
 ## 目录
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | [backend](backend) | Spring Boot 2.7.18 后端，兼容 JDK 8 |
 | [backend/src/main/java/dev/javaagent/controller](backend/src/main/java/dev/javaagent/controller) | 登录、问答、历史与配置接口 |
-| [backend/src/main/java/dev/javaagent/service](backend/src/main/java/dev/javaagent/service) | 登录会话、对话事务、知识检索和 Ollama 调用 |
+| [backend/src/main/java/dev/javaagent/service](backend/src/main/java/dev/javaagent/service) | 登录会话、对话事务、知识检索和模型调用 |
 | [backend/src/main/resources/mapper](backend/src/main/resources/mapper) | MyBatis Mapper XML |
 | [frontend](frontend) | Vue 3 页面、会话组件和 API 客户端 |
 
@@ -24,7 +24,7 @@ CREATE DATABASE IF NOT EXISTS java_knowledge_agent CHARACTER SET utf8mb4;
 
 ## 启动后端
 
-需要 JDK 8 或更高版本、Maven 3.9 和可访问的 Ollama。以下 PowerShell 命令从仓库根目录运行，按实际数据库填写连接信息。
+需要 JDK 8 或更高版本、Maven 3.9 和可访问的模型服务。以下 PowerShell 命令从仓库根目录运行，按实际数据库填写连接信息。使用云端服务时，先设置下节中的环境变量。
 
 ```powershell
 $env:APP_PROFILE = 'dev'
@@ -52,6 +52,40 @@ java -jar .\backend\target\java-knowledge-agent.jar
 | `OLLAMA_URL`、`OLLAMA_MODEL` | `agent.ollama` | 本机 `11434`、`qwen2.5:3b` |
 | `OLLAMA_TIMEOUT_SECONDS` | `agent.ollama.timeout-seconds` | 默认 `180` 秒，dev 下为 `300` 秒 |
 | `OLLAMA_CPU_ONLY` | `agent.ollama.cpu-only` | `false`，使用 CPU 的环境可继续设置 `true` |
+| `MODEL_PROVIDER` | `agent.model.provider` | `ollama`，也支持 `openai`、`deepseek`、`compatible` |
+| `CLOUD_MODEL_TIMEOUT_SECONDS` | `agent.cloud.timeout-seconds` | 默认 `180` 秒，dev 下为 `300` 秒 |
+
+## 使用云端模型
+
+在启动后端的同一个 PowerShell 中选择一种配置。使用 IDEA 时，把对应变量填入后端运行配置的 Environment variables。切换服务商或模型后需重启后端。
+
+**OpenAI**
+
+```powershell
+$env:MODEL_PROVIDER = 'openai'
+$env:OPENAI_MODEL = 'gpt-4.1-mini'
+$key = Read-Host '输入 OpenAI API Key' -AsSecureString
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
+```
+
+**DeepSeek**
+
+```powershell
+$env:MODEL_PROVIDER = 'deepseek'
+$env:DEEPSEEK_MODEL = 'deepseek-flash'
+$key = Read-Host '输入 DeepSeek API Key' -AsSecureString
+$env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
+```
+
+| 服务商 | 可覆盖的 API 基础地址 | 其他环境变量 |
+| --- | --- | --- |
+| OpenAI | `OPENAI_BASE_URL=https://api.openai.com/v1` | `OPENAI_MODEL`、`OPENAI_API_KEY` |
+| DeepSeek | `DEEPSEEK_BASE_URL=https://api.deepseek.com` | `DEEPSEEK_MODEL`、`DEEPSEEK_API_KEY` |
+| 其他兼容接口 | `COMPATIBLE_BASE_URL` 填写厂商提供的 HTTPS 基础地址 | 设置 `MODEL_PROVIDER=compatible` 并填写 `COMPATIBLE_MODEL`、`COMPATIBLE_API_KEY` |
+
+后端会在基础地址后拼接 `/chat/completions`。兼容接口需要接受 Bearer API Key 并返回 Chat Completions SSE。DeepSeek 默认使用非思考模式生成回答。API Key 只在后端配置，请从环境变量或部署平台的密钥管理注入。
+
+页面顶部会显示当前服务商和模型。「云端模型已配置」表示后端已读取基础地址、模型名和密钥，发送一条消息即可验证实际连接。云端生成会把本次问题、用于追问的历史上下文及匹配的知识条目发送给所选服务商，调用由该服务商计费。使用 `MODEL_PROVIDER=ollama` 可切回本地模型。
 
 ## 启动前端
 
