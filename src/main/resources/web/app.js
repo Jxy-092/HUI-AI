@@ -2,18 +2,25 @@
 
 const form = document.querySelector("#chat-form");
 const input = document.querySelector("#question");
+const questionLabel = document.querySelector("#question-label");
 const send = document.querySelector("#send");
 const status = document.querySelector("#form-status");
-const messages = document.querySelector("#messages");
-const welcome = document.querySelector("#welcome");
+const topics = document.querySelector("#java-topics");
 const connection = document.querySelector("#connection");
 const connectionLabel = document.querySelector("#connection-label");
 const modelName = document.querySelector("#model-name");
-const controls = [...document.querySelectorAll("[data-question], #new-chat, #mobile-reset")];
-const history = [];
+const assistantButtons = [...document.querySelectorAll("[data-assistant]")];
+const controls = [...assistantButtons, ...document.querySelectorAll("[data-question], #new-chat, #mobile-reset")];
+const sessions = {};
+for (const button of assistantButtons) {
+    const type = button.dataset.assistant;
+    const panel = document.getElementById(type + "-chat");
+    sessions[type] = {panel, welcome: panel.querySelector(".welcome"), messages: panel.querySelector(".messages"), history: [], draft: ""};
+}
+let assistantType = "java";
 let pending = false;
 
-function addMessage(role, label, content, sources = []) {
+function addMessage(container, role, label, content, sources = []) {
     const article = document.createElement("article");
     article.className = "message " + role;
     const title = document.createElement("div");
@@ -49,7 +56,7 @@ function addMessage(role, label, content, sources = []) {
         }
         article.append(links);
     }
-    messages.append(article);
+    container.append(article);
     return article;
 }
 
@@ -82,8 +89,10 @@ function scrollToLatest() {
 
 async function ask(question) {
     if (pending || !question) return;
+    const type = assistantType;
+    const {welcome, messages, history} = sessions[type];
     welcome.hidden = true;
-    addMessage("user", "你", question);
+    addMessage(messages, "user", "你", question);
     input.value = "";
     setPending(true);
     scrollToLatest();
@@ -91,16 +100,17 @@ async function ask(question) {
         const response = await fetch("/api/chat", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({question, history: history.slice(-8)})
+            body: JSON.stringify({question, assistantType: type, history: history.slice(-8)})
         });
         const reply = await response.json();
         if (!response.ok) throw new Error(reply.error || "请求失败，请重试。");
+        const modelLabel = type === "general" ? "通用助手" : reply.sources.length ? "Java 知识助手" : "模型回答";
         const mode = {
-            model: "Java 知识助手",
+            model: modelLabel,
             knowledge: "内置知识条目",
             unavailable: "本地模型未就绪"
         };
-        const article = addMessage("assistant", mode[reply.mode] || "Java 知识助手", reply.answer, reply.sources);
+        const article = addMessage(messages, "assistant", mode[reply.mode] || modelLabel, reply.answer, reply.sources);
         if (reply.mode !== "unavailable") {
             history.push({role: "user", content: question}, {role: "assistant", content: reply.answer.slice(0, 4000)});
             if (history.length > 8) history.splice(0, history.length - 8);
@@ -111,7 +121,7 @@ async function ask(question) {
             scrollToLatest();
         }
     } catch (error) {
-        addMessage("error", "回答失败", error.message || "请检查服务后重试。");
+        addMessage(messages, "error", "回答失败", error.message || "请检查服务后重试。");
         if (!input.value.trim()) input.value = question;
         scrollToLatest();
     } finally {
@@ -119,10 +129,35 @@ async function ask(question) {
     }
 }
 
+function switchAssistant(type) {
+    if (type === assistantType || pending) return;
+    const previous = sessions[assistantType];
+    previous.draft = input.value;
+    previous.panel.hidden = true;
+    assistantType = type;
+    const session = sessions[type];
+    session.panel.hidden = false;
+    assistantButtons.forEach(button => {
+        button.setAttribute("aria-pressed", String(button.dataset.assistant === type));
+    });
+    const javaMode = type === "java";
+    topics.hidden = !javaMode;
+    questionLabel.textContent = javaMode ? "Java 问题" : "通用问题";
+    input.placeholder = javaMode ? "输入你的 Java 问题…" : "输入你的问题…";
+    input.value = session.draft;
+    if (session.messages.childElementCount) {
+        scrollToLatest();
+    } else {
+        window.scrollTo(0, 0);
+    }
+}
+
 function reset() {
-    history.length = 0;
-    messages.replaceChildren();
-    welcome.hidden = false;
+    const session = sessions[assistantType];
+    session.history.length = 0;
+    session.messages.replaceChildren();
+    session.welcome.hidden = false;
+    session.draft = "";
     input.value = "";
     input.focus();
     window.scrollTo(0, 0);
@@ -140,7 +175,9 @@ input.addEventListener("keydown", event => {
 });
 controls.forEach(button => button.addEventListener("click", () => {
     const question = button.dataset.question;
-    if (question) {
+    if (button.dataset.assistant) {
+        switchAssistant(button.dataset.assistant);
+    } else if (question) {
         input.value = question;
         input.focus();
     } else {

@@ -33,6 +33,10 @@ button:disabled { cursor: wait; opacity: .55; }
 .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; min-height: 100dvh; }
 .mobile-bar { display: none; }
 .conversation { width: min(100%, 56rem); margin-inline: auto; padding: 2.2rem clamp(1rem, 4vw, 3rem) 1.6rem; flex: 1; }
+.assistant-switch { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .2rem; margin-bottom: .45rem; border: 1px solid var(--line); border-radius: .7rem; background: #fff; }
+.assistant-switch button { border: 0; border-radius: .46rem; padding: .5rem .8rem; background: transparent; color: var(--muted); font-size: .88rem; font-weight: 650; }
+.assistant-switch button:not([aria-pressed="true"]):hover { background: #f4f1ff; }
+.assistant-switch button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .welcome { margin: clamp(1rem, 10vh, 7rem) auto 0; }
 h1 { font-size: clamp(1.9rem, 4.4vw, 3.45rem); letter-spacing: -.055em; margin: 0; line-height: 1.17; }
 .welcome p { margin: 1rem 0 2.35rem; color: var(--muted); line-height: 1.6; }

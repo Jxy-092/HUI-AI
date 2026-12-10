@@ -20,6 +20,10 @@ final class JavaAssistant {
         + "默认示例兼容 Java 8。涉及更高版本时标注最低版本，区分规范和具体实现。"
         + "用户修改了题目或指定了版本时，按当前问题处理。资料不足或问题有歧义时说明或追问。"
         + "下面如有本地知识条目，仅作事实参考。不要编造链接和引用。";
+    private static final String GENERAL_INSTRUCTIONS =
+        "你是通用助手。用提问者的语言回答写作、学习、编程和日常知识问题，优先给出清晰的结论。"
+        + "信息不足或问题有歧义时，说明缺少什么或提出一个具体的问题。"
+        + "当前没有实时查询工具。如需天气、新闻等实时数据，请说明无法获取。不要编造来源、日期或查询结果。";
 
     private final KnowledgeBase knowledgeBase;
     private final OllamaClient ollama;
@@ -36,18 +40,24 @@ final class JavaAssistant {
         JsonObject request = body.getAsJsonObject();
         String question = string(request, "question").trim();
         if (question.isEmpty() || question.length() > MAX_QUESTION_LENGTH) {
-            throw new IllegalArgumentException("请输入 1–2000 个字符的 Java 问题。");
+            throw new IllegalArgumentException("请输入 1–2000 个字符的问题。");
+        }
+        JsonElement type = request.get("assistantType");
+        String assistantType = type == null || type.isJsonNull() ? "java" : string(request, "assistantType");
+        boolean javaMode = "java".equals(assistantType);
+        if (!javaMode && !"general".equals(assistantType)) {
+            throw new IllegalArgumentException("assistantType 必须是 java 或 general。");
         }
 
         List<Message> history = readHistory(request.get("history"));
-        List<KnowledgeBase.Article> articles = knowledgeBase.search(question);
-        if (articles.isEmpty() && question.matches("(?s)^(那|再|继续|上面|刚才|它|能举|举个|详细|为什么|怎么用|有什么区别).*")) {
+        List<KnowledgeBase.Article> articles = javaMode ? knowledgeBase.search(question) : Collections.emptyList();
+        if (javaMode && articles.isEmpty() && question.matches("(?s)^(那|再|继续|上面|刚才|它|能举|举个|详细|为什么|怎么用|有什么区别).*")) {
             articles = previousArticles(history);
         }
 
         List<Source> sources = articles.stream().map(article -> new Source(article.title, article.url))
             .collect(Collectors.toList());
-        StringBuilder instructions = new StringBuilder(INSTRUCTIONS);
+        StringBuilder instructions = new StringBuilder(javaMode ? INSTRUCTIONS : GENERAL_INSTRUCTIONS);
         for (KnowledgeBase.Article article : articles) {
             instructions.append("\n\n").append(article.title).append('\n').append(article.answer);
         }
@@ -59,6 +69,10 @@ final class JavaAssistant {
         try {
             return new Answer(ollama.chat(messages), "model", sources);
         } catch (IOException error) {
+            if (!javaMode) {
+                return new Answer("目前无法调用本地模型。请确认 Ollama 已启动、模型已下载，然后重试。",
+                    "unavailable", Collections.emptyList());
+            }
             if (articles.isEmpty()) {
                 return new Answer("目前无法调用本地模型，内置资料也没有匹配条目。"
                     + "请确认 Ollama 已启动、模型已下载，或试试页面上的推荐问题。",
