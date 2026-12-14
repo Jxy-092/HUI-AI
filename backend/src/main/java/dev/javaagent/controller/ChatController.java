@@ -2,6 +2,7 @@ package dev.javaagent.controller;
 
 import dev.javaagent.common.JsonSupport;
 import dev.javaagent.config.ApiInterceptor;
+import dev.javaagent.config.ApiLogFilter;
 import dev.javaagent.model.ChatAnswer;
 import dev.javaagent.model.UserAccount;
 import dev.javaagent.service.ConversationService;
@@ -40,7 +41,7 @@ public class ChatController {
     public ResponseEntity<StreamingResponseBody> chat(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
                                                       HttpServletRequest request) throws IOException {
         ConversationService.Started started = conversations.begin(user.id, ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
-        return streamResponse(started);
+        return streamResponse(started, request);
     }
 
     @PostMapping("/api/conversations/{id}/turns/{turnId}/retry")
@@ -49,17 +50,18 @@ public class ChatController {
                                                        HttpServletRequest request) throws IOException {
         ConversationService.Started started = conversations.beginRetry(user.id, ConversationService.id(id),
             ConversationService.id(turnId), ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
-        return streamResponse(started);
+        return streamResponse(started, request);
     }
 
-    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started) {
+    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started, HttpServletRequest request) {
         return ResponseEntity.ok().contentType(NDJSON).header("X-Accel-Buffering", "no")
-            .body(output -> stream(started, output));
+            .body(output -> stream(started, output, request));
     }
 
-    private void stream(ConversationService.Started started, OutputStream output) {
+    private void stream(ConversationService.Started started, OutputStream output, HttpServletRequest request) {
         StreamWriter writer = new StreamWriter();
         writer.output = output;
+        writer.request = request;
         writer.write("start", "conversation", started.conversation, "turn", started.turn);
         if (!started.created) {
             writer.write("done", "turn", started.turn, null, null);
@@ -67,9 +69,13 @@ public class ChatController {
         }
         ChatAnswer answer = assistant.answer(started.turn.question, started.conversation.type, started.context,
             content -> writer.write("delta", "content", content, null, null));
+        if (answer.modelError != null && writer.open) {
+            request.setAttribute(ApiLogFilter.STREAM_RESULT, "knowledge".equals(answer.mode) ? "KNOWLEDGE_FALLBACK" : "MODEL_ERROR");
+        }
         try {
             writer.write("done", "turn", conversations.complete(started, answer), null, null);
         } catch (DataAccessException | IllegalStateException failure) {
+            request.setAttribute(ApiLogFilter.STREAM_RESULT, "SAVE_ERROR");
             LOG.warn("对话消息保存失败：{}", failure.getClass().getSimpleName());
             writer.write("error", "message", "回答已生成，但写入 MySQL 失败。", "answer", answer);
         }
@@ -77,6 +83,7 @@ public class ChatController {
 
     private static final class StreamWriter {
         private OutputStream output;
+        private HttpServletRequest request;
         private boolean open = true;
 
         void write(String event, String key, Object value, String secondKey, Object secondValue) {
@@ -90,6 +97,7 @@ public class ChatController {
                 output.flush();
             } catch (IOException error) {
                 // Let the service save the generated answer if the browser disconnects.
+                request.setAttribute(ApiLogFilter.STREAM_RESULT, "CLIENT_DISCONNECTED");
                 open = false;
             }
         }

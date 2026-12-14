@@ -2,6 +2,7 @@ package dev.javaagent.config;
 
 import com.google.gson.Gson;
 import dev.javaagent.common.JsonSupport;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,18 @@ public class WebConfig implements WebMvcConfigurer {
         executor.setMaxPoolSize(8);
         executor.setQueueCapacity(0);
         executor.setThreadNamePrefix("chat-stream-");
+        executor.setTaskDecorator(task -> {
+            String traceId = MDC.get("traceId");
+            return () -> {
+                if (traceId == null) {
+                    task.run();
+                    return;
+                }
+                try (MDC.MDCCloseable ignored = MDC.putCloseable("traceId", traceId)) {
+                    task.run();
+                }
+            };
+        });
         return executor;
     }
 

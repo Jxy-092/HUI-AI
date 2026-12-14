@@ -1,7 +1,10 @@
 package dev.javaagent.service;
 
+import dev.javaagent.config.AppConfig;
 import dev.javaagent.model.ChatAnswer;
 import dev.javaagent.model.ChatMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -9,11 +12,17 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Service
 public class JavaAssistant {
+    private static final Logger LOG = LoggerFactory.getLogger("agent.model");
+
+    @Autowired
+    private AppConfig config;
+
     private static final String INSTRUCTIONS =
         "你是 Java 知识助手。回答 Java 基础、集合、并发、JVM、Spring Boot、Maven 以及 Java 代码问题。"
         + "其他主题请礼貌引导回 Java。用提问者的语言先给结论，再解释原因，必要时给简明、可运行的示例。"
@@ -50,15 +59,20 @@ public class JavaAssistant {
         messages.add(new ChatMessage("user", question));
 
         StringBuilder partial = new StringBuilder();
+        long start = System.nanoTime();
         try {
             String reply = chatModel.chat(messages, chunk -> {
                 partial.append(chunk);
                 delta.accept(chunk);
             });
+            LOG.info("模型调用 provider={} model={} result=SUCCESS durationMs={}",
+                config.modelProvider(), config.model(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             return new ChatAnswer(reply, "model", sources, null);
         } catch (IOException error) {
             String modelError = error.getMessage() == null ? "调用模型时发生 I/O 错误。" : error.getMessage();
-            System.err.println("模型调用失败：" + modelError);
+            LOG.warn("模型调用 provider={} model={} result=FAILED error={} durationMs={}",
+                config.modelProvider(), config.model(), error.getClass().getSimpleName(),
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             if (partial.length() > 0) {
                 return new ChatAnswer(partial.toString(), "unavailable", sources, modelError);
             }

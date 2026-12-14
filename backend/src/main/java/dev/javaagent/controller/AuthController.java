@@ -1,6 +1,9 @@
 package dev.javaagent.controller;
 
+import com.google.gson.JsonObject;
+import dev.javaagent.common.JsonSupport;
 import dev.javaagent.config.ApiInterceptor;
+import dev.javaagent.config.ApiLogFilter;
 import dev.javaagent.config.SessionCookies;
 import dev.javaagent.model.UserAccount;
 import dev.javaagent.service.AuthService;
@@ -17,6 +20,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -36,16 +40,25 @@ public class AuthController {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public UserAccount register(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        AuthService.Login login = auth.register(cookies.read(request), ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
+        AuthService.Login login = auth.register(cookies.read(request), loginBody(request));
+        request.setAttribute(ApiInterceptor.ACCOUNT, login.account);
         cookies.write(response, login.token, login.maxAge);
         return login.account;
     }
 
     @PostMapping("/login")
     public UserAccount login(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        AuthService.Login login = auth.login(cookies.read(request), ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
+        AuthService.Login login = auth.login(cookies.read(request), loginBody(request));
+        request.setAttribute(ApiInterceptor.ACCOUNT, login.account);
         cookies.write(response, login.token, login.maxAge);
         return login.account;
+    }
+
+    private JsonObject loginBody(HttpServletRequest request) throws IOException {
+        JsonObject body = ApiBodies.read(request, ApiBodies.STANDARD_LIMIT);
+        String name = JsonSupport.string(body, "username").trim().toLowerCase(Locale.ROOT);
+        if (name.matches("[a-z0-9_]{3,32}")) request.setAttribute(ApiLogFilter.LOGIN_NAME, name);
+        return body;
     }
 
     @PostMapping("/logout")

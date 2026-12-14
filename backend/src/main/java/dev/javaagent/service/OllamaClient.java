@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import dev.javaagent.common.JsonSupport;
 import dev.javaagent.config.AppConfig;
 import dev.javaagent.model.ChatMessage;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import javax.annotation.PostConstruct;
@@ -74,7 +75,7 @@ public class OllamaClient implements ChatModel {
         } catch (OllamaHttpException error) {
             if (useCpu || text.length() > 0 || error.status != 500
                     || !error.getMessage().toLowerCase(Locale.ROOT).contains("device kernel image is invalid")) throw error;
-            System.err.println("Ollama CUDA 推理失败，正在尝试用 CPU 生成回答。");
+            LoggerFactory.getLogger("agent.model").warn("Ollama CUDA 推理失败，正在尝试用 CPU 生成回答。");
             generate(messages, true, delta, text);
             cpuOnly = true;
         }

@@ -50,3 +50,14 @@ agent:
       base-url: "${COMPATIBLE_BASE_URL:}"
       model: "${COMPATIBLE_MODEL:}"
       api-key: "${COMPATIBLE_API_KEY:}"
+
+logging:
+  file:
+    name: "${APP_LOG_DIR:logs}/hui-ai.log"
+  pattern:
+    level: "%5p [traceId=%X{traceId:-none}]"
+  logback:
+    rollingpolicy:
+      max-file-size: 20MB
+      max-history: 30
+      total-size-cap: 1GB

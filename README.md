@@ -118,3 +118,17 @@ npm run dev
 `POST /api/chat` 使用 NDJSON，事件包括 `start`、`delta`、`done` 和 `error`。服务端从当前用户的会话中读取最近四轮成功问答作为上下文。
 
 `POST /api/conversations/{id}/turns/{turnId}/retry` 使用同样的 NDJSON 事件，请求体包含 UUID 格式的 `requestId`。响应的 `turn.version` 标识回答版本，原始回答为版本 1。
+
+## 查看后端日志
+
+后端同时输出到控制台和启动目录下的 `logs/hui-ai.log`。用 `APP_LOG_DIR` 指定日志目录。按天或单文件达到 20 MB 时滚动归档，归档最多保留 30 天，总量上限 1 GB。
+
+- `agent.auth` 记录注册、登录和退出的账号、客户端地址、结果及耗时。登录失败时记录格式有效的尝试账号。
+- `agent.api` 记录请求方法、路由模板、登录账号、客户端地址、HTTP 状态、处理结果和总耗时。使用代理时，地址可能是代理服务器的地址。
+- `agent.model` 记录模型服务商、模型名、生成结果与耗时。流式请求在结束时记录接口耗时。HTTP 200 时也要查看 `result`，例如 `MODEL_ERROR` 表示生成失败，`KNOWLEDGE_FALLBACK` 表示使用了内置资料。
+
+在浏览器网络面板中找到响应头 `X-Trace-Id`，按该值搜索日志即可关联同一次请求。日志使用路由模板，省略查询参数、请求正文、回答正文、认证头和分享令牌。
+
+```powershell
+Get-Content .\logs\hui-ai.log -Tail 50 -Wait
+```
