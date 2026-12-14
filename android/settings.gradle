@@ -7,3 +7,10 @@ pluginManagement {
 }
 rootProject.name = 'HUI-AI'
 include ':app'
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
