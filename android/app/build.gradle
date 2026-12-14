@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def site = providers.gradleProperty('huiSite').getOrElse('').trim()
+if (site) {
+    def uri = new URI(site)
+    if (uri.scheme != 'https' || !uri.host || uri.rawUserInfo != null || uri.rawQuery != null ||
+        uri.rawFragment != null || !(uri.rawPath in ['', '/']) || uri.port == 0 || uri.port > 65535) {
+        throw new GradleException('huiSite must be an HTTPS origin without a path')
+    }
+}
+
+android {
+    namespace 'dev.huiai.mobile'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'dev.huiai.mobile'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+        buildConfigField 'String', 'SITE', '"' + site + '"'
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

@@ -37,3 +37,12 @@ replay_pid*
 /backend/config/
 /frontend/node_modules/
 /frontend/dist/
+
+# Android local build and release credentials
+/android/.gradle/
+/android/local.properties
+/android/**/build/
+*.jks
+*.keystore
+*.aab
+*.apk

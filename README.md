@@ -138,3 +138,33 @@ Get-Content .\logs\hui-ai.log -Tail 50 -Wait
 首次回答和重新生成期间，点击输入框右下角的「停止回答」。已生成的片段会保存到对应版本，标记为「已停止回答」，后续追问跳过该片段。可以继续提问或点击「重新生成」。
 
 流式响应的 `start` 事件包含本次生成的 `streamId`。登录用户通过 `POST /api/chat/{streamId}/stop` 停止自己的生成任务。原响应以 `done` 事件返回 `reply.mode=stopped`。后端尝试断开上游模型连接，云端服务实际停止时间及计费用量由服务商决定。运行中的任务保存在单个后端进程内，多实例部署请把停止请求路由到原实例。
+
+## 手机端和 Android App
+
+手机浏览器和 Android 客户端共用 Vue 界面和 Spring Boot 会话。App 在线加载网站，模型密钥、MySQL 和知识库都由后端管理。手机端回车换行，点击「发送」提交，生成中可点击「停止回答」。点击「历史」查看账号和会话，点击遮罩或关闭按钮返回。
+
+### 无域名时通过 USB 调试
+
+1. 在电脑上以 `dev` 配置启动后端，端口使用 8090。进入 `frontend` 目录，执行 `npm.cmd ci` 和 `npm.cmd run dev`，确认电脑可打开 `http://127.0.0.1:8081`。
+2. 手机启用 USB 调试，数据线连接电脑并授权。在已安装 Android SDK Platform-Tools 的终端执行下列命令。
+
+```powershell
+adb devices
+adb reverse tcp:8081 tcp:8081
+```
+
+3. 手机浏览器打开 `http://127.0.0.1:8081`，或安装调试 APK 后点击「USB 调试连接本机 8081」。更换连接后可重新执行端口转发。该模式需要电脑上的前后端持续运行。
+
+### 构建与发布
+
+用 Android Studio 打开仓库中的 `android` 目录。构建使用 JDK 17、Gradle 8.13 和 Android SDK 36。使用本地 Gradle 发行版时在 Android Studio 的 Gradle 设置中选择对应安装目录。也可在已安装 Gradle 的终端执行下列命令。
+
+```powershell
+Set-Location android
+gradle :app:assembleDebug
+adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+```
+
+发布前，部署 `frontend/dist` 到 HTTPS 站点根目录，按上文配置同源 `/api` 和 `APP_ORIGIN`。首次打开 App 时填网站地址，例如 `https://ai.example.com`。返回键可切换网站。要锁定地址，在本机 Gradle 用户目录的 `gradle.properties` 设置 `huiSite=https://ai.example.com` 后重新打包。正式版只允许 HTTPS。
+
+Android Studio 中选择 **Build → Generate Signed Bundle / APK**，选择 Android App Bundle 或 APK 并使用自己的签名密钥构建 release。项目默认包名为 `dev.huiai.mobile`，首次发布前确定包名，后续更新保留签名并递增 `versionCode`。iPhone 可通过 Safari 打开已部署的网站，选择「分享 → 添加到主屏幕」。

@@ -7,14 +7,16 @@ defineProps({
     importAvailable: Boolean,
     busy: Boolean
 });
-const emit = defineEmits(["new-chat", "open", "import", "logout"]);
+const emit = defineEmits(["close", "new-chat", "open", "import", "logout"]);
 const labels = {java: "Java 助手", general: "通用助手"};
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {month: "numeric", day: "numeric"});
 </script>
 
 <template>
     <aside id="sidebar" class="sidebar" aria-label="会话与账号" :data-open="String(sidebarOpen)">
-        <div class="brand"><span class="brand-mark" aria-hidden="true">J</span><span>Java 知识助手</span></div>
+        <div class="brand"><span class="brand-mark" aria-hidden="true">J</span><span>Java 知识助手</span>
+            <button class="drawer-close" type="button" aria-label="关闭历史对话" @click="emit('close')">×</button>
+        </div>
         <button class="new-chat" type="button" :disabled="busy" @click="emit('new-chat')">
             <span aria-hidden="true">＋</span> 新对话
         </button>

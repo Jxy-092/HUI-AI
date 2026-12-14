@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { consume, json, request } from "../api.js";
 import { readLegacyConversations } from "../conversation-store.js";
 import ChatMessage from "../components/ChatMessage.vue";
@@ -41,6 +41,25 @@ const status = ref("");
 const notice = ref(null);
 const live = ref(null);
 const sidebarOpen = ref(false);
+const historyButton = ref(null);
+const mobile = window.matchMedia("(max-width: 730px)");
+const compact = ref(mobile.matches);
+
+function changeWidth() {
+    compact.value = mobile.matches;
+    sidebarOpen.value = false;
+}
+
+function toggleHistory() {
+    sidebarOpen.value = !sidebarOpen.value;
+    nextTick(() => {
+        if (sidebarOpen.value) document.querySelector("#sidebar .drawer-close")?.focus();
+        else historyButton.value?.focus();
+    });
+}
+
+mobile.addEventListener("change", changeWidth);
+onBeforeUnmount(() => mobile.removeEventListener("change", changeWidth));
 const scrollArea = ref(null);
 const questionInput = ref(null);
 const legacy = readLegacyConversations();
@@ -290,7 +309,7 @@ async function logout() {
 }
 
 function handleEnter(event) {
-    if (!event.shiftKey && !event.isComposing) {
+    if (!compact.value && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         ask();
     }
@@ -298,14 +317,15 @@ function handleEnter(event) {
 </script>
 
 <template>
-    <div class="layout">
+    <div class="layout" @keydown.esc="sidebarOpen && toggleHistory()">
+        <div v-if="sidebarOpen" class="drawer-shade" aria-hidden="true" @click="toggleHistory"></div>
         <ConversationSidebar :account="account" :conversations="conversations" :current-id="current.id"
             :sidebar-open="sidebarOpen" :import-available="legacy.length > 0" :busy="Boolean(status)"
-            @new-chat="newConversation" @open="openConversation" @import="importHistory" @logout="logout" />
-        <main class="workspace">
+            @close="toggleHistory" @new-chat="newConversation" @open="openConversation" @import="importHistory" @logout="logout" />
+        <main class="workspace" :inert="sidebarOpen || undefined">
             <header class="workspace-header">
-                <button class="mobile-history" type="button" aria-controls="sidebar" :aria-expanded="sidebarOpen"
-                    @click="sidebarOpen = !sidebarOpen">历史</button>
+                <button ref="historyButton" class="mobile-history" type="button" aria-controls="sidebar" :aria-expanded="sidebarOpen"
+                    @click="toggleHistory">历史</button>
                 <div class="assistant-switch" role="group" aria-label="助手模式">
                     <button v-for="(label, type) in labels" :key="type" type="button" :aria-pressed="activeType === type"
                         :disabled="Boolean(status)" @click="selectAssistant(type)">{{ label }}</button>
@@ -351,7 +371,7 @@ function handleEnter(event) {
                 <textarea id="question" ref="questionInput" v-model="current.draft" rows="2" maxlength="2000"
                     :placeholder="activeType === 'java' ? '输入 Java 问题…' : '输入你的问题…'" required @keydown.enter="handleEnter"></textarea>
                 <div class="composer-footer">
-                    <span role="status">{{ live?.stopping ? "正在停止…" : status || "Enter 发送 · Shift + Enter 换行" }}</span>
+                    <span role="status">{{ live?.stopping ? "正在停止…" : status || (compact ? "回车换行" : "Enter 发送 · Shift + Enter 换行") }}</span>
                     <button v-if="live" class="primary stop-answer" type="button" :disabled="live.stopping" @click="stopAnswer">
                         <span aria-hidden="true">■</span> 停止回答
                     </button>
