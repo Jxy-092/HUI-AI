@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.javaagent.mapper.KnowledgeMapper">
+    <select id="bases" resultType="dev.javaagent.model.KnowledgeItem">
+        SELECT id, name, description, enabled FROM agent_knowledge_base WHERE user_id=#{user} ORDER BY name, id
+    </select>
+    <select id="owned" resultType="dev.javaagent.model.KnowledgeItem">
+        SELECT id, name, description, enabled FROM agent_knowledge_base WHERE id=#{base} AND user_id=#{user}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <insert id="addBase">
+        INSERT INTO agent_knowledge_base (id,user_id,name,description,enabled)
+        VALUES (#{item.id},#{user},#{item.name},#{item.description},#{item.enabled})
+    </insert>
+    <update id="editBase">
+        UPDATE agent_knowledge_base SET name=#{name}, description=#{description}, enabled=#{enabled} WHERE id=#{id}
+    </update>
+    <delete id="deleteBase">DELETE FROM agent_knowledge_base WHERE id=#{base}</delete>
+    <select id="categories" resultType="dev.javaagent.model.KnowledgeItem">
+        SELECT id, name FROM agent_knowledge_category WHERE base_id=#{base} ORDER BY name
+    </select>
+    <insert id="addCategory">
+        INSERT INTO agent_knowledge_category (id, base_id, name) VALUES (#{id},#{baseId},#{name})
+    </insert>
+    <update id="editCategory">
+        UPDATE agent_knowledge_category SET name=#{name} WHERE base_id=#{baseId} AND id=#{id}
+    </update>
+    <delete id="deleteCategory">
+        DELETE FROM agent_knowledge_category WHERE base_id=#{base} AND id=#{id}
+    </delete>
+    <select id="documents" resultType="dev.javaagent.model.KnowledgeItem">
+        SELECT d.id, d.category_id, d.title, d.kind, d.enabled, d.embedding_model,
+            (SELECT COUNT(*) FROM agent_knowledge_chunk c WHERE c.document_id=d.id) AS chunks
+        FROM agent_knowledge_document d WHERE d.base_id=#{base} ORDER BY d.created_at DESC, d.id
+    </select>
+    <select id="document" resultType="dev.javaagent.model.KnowledgeItem">
+        SELECT id, base_id, category_id, title, kind, enabled, embedding_model
+        FROM agent_knowledge_document WHERE base_id=#{base} AND id=#{id}
+    </select>
+    <insert id="addDocument">
+        INSERT INTO agent_knowledge_document (id,base_id,category_id,title,kind,enabled,created_at)
+        VALUES (#{id},#{baseId},#{categoryId},#{title},#{kind},#{enabled},#{createdAt})
+    </insert>
+    <update id="editDocument">
+        UPDATE agent_knowledge_document SET category_id=#{categoryId}, enabled=#{enabled}, embedding_model=#{embeddingModel}
+        WHERE base_id=#{baseId} AND id=#{id}
+    </update>
+    <delete id="deleteDocument">DELETE FROM agent_knowledge_document WHERE id=#{id}</delete>
+    <insert id="addChunks">
+        INSERT INTO agent_knowledge_chunk (id,document_id,position_no,content) VALUES
+        <foreach collection="chunks" item="c" separator=",">
+            (#{c.id},#{c.documentId},#{c.positionNo},#{c.content})
+        </foreach>
+    </insert>
+    <sql id="scope">
+        b.user_id=#{user}
+        <if test="base != null">AND b.id=#{base}</if>
+        <if test="category != null">AND d.category_id=#{category}</if>
+    </sql>
+    <select id="chunks" resultType="dev.javaagent.model.KnowledgeItem">
+        SELECT c.id, c.document_id, c.position_no, c.content, d.title, d.kind, d.category_id, b.name, b.id AS base_id
+        FROM agent_knowledge_base b
+        JOIN agent_knowledge_document d ON d.base_id=b.id
+        JOIN agent_knowledge_chunk c ON c.document_id=d.id
+        WHERE <include refid="scope"/>
+        <if test="active">AND b.enabled=1 AND d.enabled=1</if>
+        <if test="doc != null">AND d.id=#{doc}</if>
+        <if test="ids != null">
+            AND c.id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        ORDER BY d.created_at DESC, d.id, c.position_no
+    </select>
+    <select id="keywords" resultType="dev.javaagent.model.KnowledgeItem">
+        <bind name="termCount" value="terms.size()" />
+        SELECT * FROM (
+            SELECT c.id, c.document_id, c.position_no, c.content, d.title, d.kind, b.name, b.id AS base_id,
+                CASE WHEN d.kind='qa' AND LOWER(d.title)=LOWER(#{query}) THEN 2.0
+                     WHEN LOCATE(LOWER(#{query}),LOWER(c.content)) > 0 THEN 1.0
+                     ELSE (
+                        <foreach collection="terms" item="term" separator=" + ">
+                            CASE WHEN LOCATE(#{term}, LOWER(CONCAT(d.title,' ',c.content))) > 0 THEN 1.0 ELSE 0 END
+                        </foreach>
+                     ) / #{termCount}
+                END AS score
+            FROM agent_knowledge_base b
+            JOIN agent_knowledge_document d ON d.base_id=b.id
+            JOIN agent_knowledge_chunk c ON c.document_id=d.id
+            WHERE <include refid="scope"/> AND b.enabled=1 AND d.enabled=1
+        ) ranked WHERE score &gt;= 0.4 ORDER BY score DESC, id LIMIT 5
+    </select>
+    <select id="indexedDocs" resultType="string">
+        SELECT d.id FROM agent_knowledge_base b JOIN agent_knowledge_document d ON d.base_id=b.id
+        WHERE <include refid="scope"/> AND b.enabled=1 AND d.enabled=1 AND d.embedding_model=#{model}
+    </select>
+</mapper>

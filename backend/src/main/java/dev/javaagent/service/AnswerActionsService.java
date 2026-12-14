@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.stream.Collectors;
 
 @Service
 public class AnswerActionsService {
@@ -70,7 +71,8 @@ public class AnswerActionsService {
         SharedAnswer shared = token.matches("[A-Za-z0-9_-]{43}") ? answers.findSharedAnswer(token) : null;
         if (shared == null || shared.reply == null) throw new ApiException(404, "链接已撤销或不存在。");
         ChatAnswer reply = shared.reply;
-        shared.reply = new ChatAnswer(reply.answer, reply.mode, reply.sources, null);
+        shared.reply = new ChatAnswer(reply.answer, reply.mode, reply.sources == null ? null :
+            reply.sources.stream().filter(source -> source.url != null).collect(Collectors.toList()), null);
         return shared;
     }
 

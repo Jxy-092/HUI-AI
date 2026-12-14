@@ -79,3 +79,43 @@ CREATE TABLE IF NOT EXISTS agent_answer_share (
     CONSTRAINT fk_agent_share_turn FOREIGN KEY (conversation_id, turn_id)
         REFERENCES agent_turn (conversation_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS agent_knowledge_base (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    description VARCHAR(500) NOT NULL DEFAULT '',
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    UNIQUE KEY uk_kb_owner_name (user_id, name),
+    FOREIGN KEY (user_id) REFERENCES agent_user(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS agent_knowledge_category (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    base_id CHAR(36) NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    UNIQUE KEY uk_category_name (base_id, name),
+    FOREIGN KEY (base_id) REFERENCES agent_knowledge_base(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS agent_knowledge_document (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    base_id CHAR(36) NOT NULL,
+    category_id CHAR(36) NULL,
+    title VARCHAR(255) NOT NULL,
+    kind VARCHAR(12) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    created_at BIGINT NOT NULL,
+    embedding_model VARCHAR(255) NULL,
+    KEY idx_kb_docs (base_id, enabled),
+    FOREIGN KEY (base_id) REFERENCES agent_knowledge_base(id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id) REFERENCES agent_knowledge_category(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS agent_knowledge_chunk (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    document_id CHAR(36) NOT NULL,
+    position_no INT NOT NULL,
+    content TEXT NOT NULL,
+    UNIQUE KEY uk_doc_chunk (document_id, position_no),
+    FOREIGN KEY (document_id) REFERENCES agent_knowledge_document(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -13,6 +13,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -33,6 +34,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView browser;
     private String site;
+    private static final int CHOOSE_DOCUMENT = 42;
+    private ValueCallback<Uri[]> pendingUpload;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -116,7 +119,22 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
-        browser.setWebChromeClient(new WebChromeClient());
+        browser.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (view != browser || pendingUpload != null) return false;
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    pendingUpload = callback;
+                    startActivityForResult(picker, CHOOSE_DOCUMENT);
+                    return true;
+                } catch (ActivityNotFoundException unavailable) {
+                    pendingUpload = null;
+                    return false;
+                }
+            }
+        });
         browser.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -165,7 +183,7 @@ public class MainActivity extends Activity {
             return;
         }
         WebView current = browser;
-        current.evaluateJavascript("(() => { const el = document.querySelector('dialog[open] .dialog-actions button, "
+        current.evaluateJavascript("(() => { const el = document.querySelector('dialog[open] .dialog-actions button') || document.querySelector('.kb header button, "
             + ".sidebar[data-open=true] .drawer-close'); if (!el) return false; el.click(); return true; })()", handled -> {
             if (current != browser || "true".equals(handled) || isFinishing()) return;
             if (browser.canGoBack()) browser.goBack();
@@ -178,7 +196,21 @@ public class MainActivity extends Activity {
         });
     }
 
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != CHOOSE_DOCUMENT || pendingUpload == null) return;
+        Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+        ValueCallback<Uri[]> callback = pendingUpload;
+        pendingUpload = null;
+        callback.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+    }
+
     private void destroyBrowser() {
+        if (pendingUpload != null) {
+            pendingUpload.onReceiveValue(null);
+            pendingUpload = null;
+        }
         if (browser == null) return;
         WebView previous = browser;
         browser = null;

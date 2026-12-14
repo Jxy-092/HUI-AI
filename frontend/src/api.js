@@ -2,7 +2,9 @@ export async function request(path, body, username, method = body === undefined 
     const headers = {};
     if (username) headers["X-Assistant-Account"] = username;
     const options = {headers, method};
-    if (body !== undefined) {
+    if (body instanceof FormData) {
+        options.body = body;
+    } else if (body !== undefined) {
         headers["Content-Type"] = "application/json";
         options.body = JSON.stringify(body);
     }

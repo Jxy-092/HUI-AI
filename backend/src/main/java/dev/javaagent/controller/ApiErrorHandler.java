@@ -28,6 +28,11 @@ public class ApiErrorHandler {
         return error(400, "JSON 请求数据无效。");
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, String>> uploadLimit() {
+        return error(413, "文件大小上限为 10 MB。");
+    }
+
     @ExceptionHandler(JsonSupport.BodyTooLarge.class)
     public ResponseEntity<Map<String, String>> bodyLimit() {
         return error(413, "请求内容过长。");

@@ -4,6 +4,7 @@ import { consume, json, request } from "../api.js";
 import { readLegacyConversations } from "../conversation-store.js";
 import ChatMessage from "../components/ChatMessage.vue";
 import ConversationAnswer from "../components/ConversationAnswer.vue";
+import KnowledgeView from "./KnowledgeView.vue";
 import ConversationSidebar from "../components/ConversationSidebar.vue";
 
 const props = defineProps({
@@ -38,6 +39,20 @@ const sessions = reactive({java: {turns: [], draft: ""}, general: {turns: [], dr
 const current = computed(() => sessions[activeType.value]);
 const conversations = ref([]);
 const status = ref("");
+const managing = ref(false);
+const bases = ref([]);
+const selectedBase = ref("");
+const enabledBases = computed(() => bases.value.filter(item => item.enabled));
+
+function setBases(items) {
+    bases.value = items;
+    if (!enabledBases.value.some(item => item.id === selectedBase.value)) selectedBase.value = "";
+}
+
+function openKnowledge() {
+    sidebarOpen.value = false;
+    managing.value = true;
+}
 const notice = ref(null);
 const live = ref(null);
 const sidebarOpen = ref(false);
@@ -107,6 +122,11 @@ onMounted(async () => {
     status.value = "正在加载对话…";
     try {
         await refreshHistory();
+        try {
+            setBases(await authenticatedJson("/api/knowledge"));
+        } catch (error) {
+            handleError(error);
+        }
         let selection = null;
         try {
             selection = JSON.parse(sessionStorage.getItem(selectionKey));
@@ -221,6 +241,7 @@ async function generate(question, original = null) {
 
     const path = original ? "/api/conversations/" + session.id + "/turns/" + original.id + "/retry" : "/api/chat";
     const body = original ? {requestId} : {question, assistantType: activeType.value, conversationId: session.id, requestId};
+    if (selectedBase.value) body.knowledgeBaseId = selectedBase.value;
     try {
         const response = await request(path, body, props.account.username);
         await consume(response, event => {
@@ -317,11 +338,13 @@ function handleEnter(event) {
 </script>
 
 <template>
-    <div class="layout" @keydown.esc="sidebarOpen && toggleHistory()">
+    <KnowledgeView v-if="managing" :username="account.username" :initial-id="selectedBase" @bases="setBases"
+        @back="managing = false" @choose="id => { selectedBase = id; managing = false; }" @expired="handleError" />
+    <div v-else class="layout" @keydown.esc="sidebarOpen && toggleHistory()">
         <div v-if="sidebarOpen" class="drawer-shade" aria-hidden="true" @click="toggleHistory"></div>
         <ConversationSidebar :account="account" :conversations="conversations" :current-id="current.id"
             :sidebar-open="sidebarOpen" :import-available="legacy.length > 0" :busy="Boolean(status)"
-            @close="toggleHistory" @new-chat="newConversation" @open="openConversation" @import="importHistory" @logout="logout" />
+            @knowledge="openKnowledge" @close="toggleHistory" @new-chat="newConversation" @open="openConversation" @import="importHistory" @logout="logout" />
         <main class="workspace" :inert="sidebarOpen || undefined">
             <header class="workspace-header">
                 <button ref="historyButton" class="mobile-history" type="button" aria-controls="sidebar" :aria-expanded="sidebarOpen"
@@ -370,6 +393,7 @@ function handleEnter(event) {
                 <label class="sr-only" for="question">问题</label>
                 <textarea id="question" ref="questionInput" v-model="current.draft" rows="2" maxlength="2000"
                     :placeholder="activeType === 'java' ? '输入 Java 问题…' : '输入你的问题…'" required @keydown.enter="handleEnter"></textarea>
+                <small v-if="selectedBase && cloudModel" class="kb-warning">命中的私有资料会发送至 {{ modelLabel }}</small>
                 <div class="composer-footer">
                     <span role="status">{{ live?.stopping ? "正在停止…" : status || (compact ? "回车换行" : "Enter 发送 · Shift + Enter 换行") }}</span>
                     <button v-if="live" class="primary stop-answer" type="button" :disabled="live.stopping" @click="stopAnswer">

@@ -7,7 +7,7 @@ defineProps({
     importAvailable: Boolean,
     busy: Boolean
 });
-const emit = defineEmits(["close", "new-chat", "open", "import", "logout"]);
+const emit = defineEmits(["knowledge", "close", "new-chat", "open", "import", "logout"]);
 const labels = {java: "Java 助手", general: "通用助手"};
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {month: "numeric", day: "numeric"});
 </script>
@@ -20,6 +20,7 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {month: "numeric", day: "num
         <button class="new-chat" type="button" :disabled="busy" @click="emit('new-chat')">
             <span aria-hidden="true">＋</span> 新对话
         </button>
+        <button class="new-chat" type="button" :disabled="busy" @click="emit('knowledge')">私有知识库</button>
         <section class="history" aria-labelledby="history-heading">
             <h2 id="history-heading">历史对话</h2>
             <p v-if="!conversations.length">暂无历史对话</p>

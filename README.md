@@ -168,3 +168,33 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 发布前，部署 `frontend/dist` 到 HTTPS 站点根目录，按上文配置同源 `/api` 和 `APP_ORIGIN`。首次打开 App 时填网站地址，例如 `https://ai.example.com`。返回键可切换网站。要锁定地址，在本机 Gradle 用户目录的 `gradle.properties` 设置 `huiSite=https://ai.example.com` 后重新打包。正式版只允许 HTTPS。
 
 Android Studio 中选择 **Build → Generate Signed Bundle / APK**，选择 Android App Bundle 或 APK 并使用自己的签名密钥构建 release。项目默认包名为 `dev.huiai.mobile`，首次发布前确定包名，后续更新保留签名并递增 `versionCode`。iPhone 可通过 Safari 打开已部署的网站，选择「分享 → 添加到主屏幕」。
+
+## 私有知识库与 RAG
+
+登录后从侧栏打开「私有知识库」，新建知识库和分类，上传文档或录入标准问答。保存后即可做关键词检索。点击资料旁的「向量化」建立语义索引，然后在「检索测试」中输入问题，核对片段和来源。点击「用于对话」或在聊天输入区选择知识库后再提问。默认不选库。
+
+### 升级和配置
+
+沿用现有 MySQL。默认 MYSQL_INITIALIZE=true，后端启动时使用 [schema.sql](backend/src/main/resources/db/schema.sql) 建表。关闭初始化或应用账户无建表权限时，由数据库管理员在原库中依次执行该文件末尾四条 CREATE TABLE 语句。升级前备份原库。
+
+| 表名 | 用途 |
+| --- | --- |
+| agent_knowledge_base | 记录所属用户、库名称和启用状态 |
+| agent_knowledge_category | 库内分类，删除分类后资料转为未分类 |
+| agent_knowledge_document | 文档或标准问答的标题、分类、启用状态和索引模型 |
+| agent_knowledge_chunk | 按序保存提取的正文片段或标准问答内容 |
+
+语义检索需要 Ollama 和 Qdrant。在后端所在电脑启动 Ollama 和 Docker，再执行以下命令。已有 Qdrant 服务可直接配置地址。
+
+```powershell
+ollama pull bge-m3
+docker run -d --name hui-qdrant -p 127.0.0.1:6333:6333 -v hui_qdrant_data:/qdrant/storage qdrant/qdrant:v1.15.5
+```
+
+后端配置见 [application.yml](backend/src/main/resources/application.yml) 的 agent.rag。默认 QDRANT_URL 为 http://127.0.0.1:6333，按需设置 QDRANT_API_KEY。RAG_MIN_SCORE 默认为 0.55。嵌入服务沿用 OLLAMA_URL 和 OLLAMA_CPU_ONLY。修改 RAG_EMBEDDING_MODEL 后重启后端，逐条重新向量化。只切换回答模型无需重建索引。容器部署时请使用后端可访问的内部服务地址。
+
+### 使用限制和隐私
+
+- 支持有文字层的 PDF、DOC/DOCX、XLS/XLSX、UTF-8 TXT、MD 和 Markdown。单文件上限 10 MB，正文最多 20 万字符，PDF 最多 500 页。扫描件需先做 OCR。系统保存提取的文本，原文件请自行保留。
+- 每个账号仅能检索自己的启用资料。标准问题完全匹配优先，检索测试最多展示 5 条，回答最多引用 3 条。向量服务不可用时仍可按关键词检索。删除已向量化资料或其所属库时需保持 Qdrant 在线，以便清理向量。
+- 文本片段存入 MySQL，向量和关联标识存入 Qdrant。请限制两者的网络访问并一并备份。向量化会将文本发给配置的 Ollama。选择云端回答模型时，命中的片段会发送给该服务商。资料必须留在本机时，请使用本机的嵌入和回答模型。分享回答前请检查正文是否包含敏感信息。

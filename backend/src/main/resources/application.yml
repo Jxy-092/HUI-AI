@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   profiles:
     active: "${APP_PROFILE:}"
   datasource:
@@ -21,6 +25,11 @@ mybatis:
     map-underscore-to-camel-case: true
 
 agent:
+  rag:
+    embedding-model: "${RAG_EMBEDDING_MODEL:bge-m3}"
+    qdrant-url: "${QDRANT_URL:http://127.0.0.1:6333}"
+    qdrant-key: "${QDRANT_API_KEY:}"
+    threshold: "${RAG_MIN_SCORE:0.55}"
   database:
     initialize: "${MYSQL_INITIALIZE:true}"
   web:

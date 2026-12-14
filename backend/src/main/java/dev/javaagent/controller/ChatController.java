@@ -1,6 +1,9 @@
 package dev.javaagent.controller;
 
+import com.google.gson.JsonObject;
 import dev.javaagent.common.JsonSupport;
+import dev.javaagent.common.ApiException;
+import dev.javaagent.service.KnowledgeService;
 import dev.javaagent.config.ApiInterceptor;
 import dev.javaagent.config.ApiLogFilter;
 import dev.javaagent.model.ChatAnswer;
@@ -43,6 +46,18 @@ public class ChatController {
     @Autowired
     private JavaAssistant assistant;
 
+    @Autowired
+    private KnowledgeService knowledge;
+
+    private String selectedBase(long userId, JsonObject body) {
+        String base = JsonSupport.string(body, "knowledgeBaseId");
+        if (base.isEmpty()) return null;
+        if (!knowledge.owned(userId, ConversationService.id(base), false).enabled) {
+            throw new ApiException(409, "该知识库已停用，请重新选择。");
+        }
+        return base;
+    }
+
     @PostMapping("/api/chat/{streamId}/stop")
     public Map<String, Boolean> stop(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
                                      @PathVariable("streamId") String streamId) {
@@ -53,25 +68,29 @@ public class ChatController {
     @PostMapping("/api/chat")
     public ResponseEntity<StreamingResponseBody> chat(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
                                                       HttpServletRequest request) throws IOException {
-        ConversationService.Started started = conversations.begin(user.id, ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
-        return streamResponse(started, request, user.id);
+        JsonObject body = ApiBodies.read(request, ApiBodies.STANDARD_LIMIT);
+        String base = selectedBase(user.id, body);
+        ConversationService.Started started = conversations.begin(user.id, body);
+        return streamResponse(started, request, user.id, base);
     }
 
     @PostMapping("/api/conversations/{id}/turns/{turnId}/retry")
     public ResponseEntity<StreamingResponseBody> retry(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
                                                        @PathVariable("id") String id, @PathVariable("turnId") String turnId,
                                                        HttpServletRequest request) throws IOException {
+        JsonObject body = ApiBodies.read(request, ApiBodies.STANDARD_LIMIT);
+        String base = selectedBase(user.id, body);
         ConversationService.Started started = conversations.beginRetry(user.id, ConversationService.id(id),
-            ConversationService.id(turnId), ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
-        return streamResponse(started, request, user.id);
+            ConversationService.id(turnId), body);
+        return streamResponse(started, request, user.id, base);
     }
 
-    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started, HttpServletRequest request, long userId) {
+    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started, HttpServletRequest request, long userId, String base) {
         return ResponseEntity.ok().contentType(NDJSON).header("X-Accel-Buffering", "no")
-            .body(output -> stream(started, output, request, userId));
+            .body(output -> stream(started, output, request, userId, base));
     }
 
-    private void stream(ConversationService.Started started, OutputStream output, HttpServletRequest request, long userId) {
+    private void stream(ConversationService.Started started, OutputStream output, HttpServletRequest request, long userId, String base) {
         StreamWriter writer = new StreamWriter();
         writer.output = output;
         writer.request = request;
@@ -87,7 +106,7 @@ public class ChatController {
         ChatAnswer answer;
         try {
             writer.write("start", "conversation", started.conversation, "turn", started.turn);
-            answer = assistant.answer(started.turn.question, started.conversation.type, started.context,
+            answer = assistant.answer(userId, base, started.turn.question, started.conversation.type, started.context,
                 generation, content -> writer.write("delta", "content", content, null, null));
         } finally {
             active.remove(key, generation);

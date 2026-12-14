@@ -9,7 +9,7 @@ const props = defineProps({
     text: {type: String, default: ""}
 });
 const labels = {java: "Java 助手", general: "通用助手"};
-const sources = computed(() => (props.reply?.sources || []).filter(source => source && /^https:\/\//.test(source.url)));
+const sources = computed(() => (props.reply?.sources || []).filter(source => source && source.title && (!source.url || /^https:\/\//.test(source.url))));
 const title = computed(() => {
     if (props.question) return "你";
     if (props.reply?.mode === "stopped") return "已停止回答";
@@ -32,9 +32,10 @@ const parts = computed(() => (props.reply?.answer || "").split("```"));
             </template>
             <div v-if="sources.length" class="references">
                 参考资料
-                <a v-for="(source, index) in sources" :key="index" :href="source.url" target="_blank" rel="noopener noreferrer">
-                    {{ source.title }}
-                </a>
+                <template v-for="(source, index) in sources" :key="index">
+                    <a v-if="source.url" :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>
+                    <span v-else>{{ source.title }}</span>
+                </template>
             </div>
             <p v-if="reply.modelError" class="model-error">{{ reply.modelError }}</p>
         </template>
