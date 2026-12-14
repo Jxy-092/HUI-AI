@@ -135,6 +135,7 @@ h1, h2, p { margin: 0; }
 .composer textarea { display: block; width: 100%; resize: vertical; min-height: 2.6rem; max-height: 30vh; padding: .35rem; border: 0; border-radius: .28rem; background: transparent; color: inherit; line-height: 1.5; }
 .composer-footer { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .33rem .08rem 0 .35rem; }
 .composer-footer > span { color: var(--muted); font-size: .73rem; }
+.composer-footer .stop-answer { display: inline-flex; align-items: center; gap: .4rem; }
 .composer-footer .primary { font-size: .83rem; white-space: nowrap; padding: .48rem .67rem; }
 
 @media (max-width: 730px) {

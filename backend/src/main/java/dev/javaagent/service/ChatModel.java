@@ -9,5 +9,5 @@ import java.util.function.Consumer;
 public interface ChatModel {
     boolean isReady();
 
-    String chat(List<ChatMessage> messages, Consumer<String> delta) throws IOException;
+    String chat(List<ChatMessage> messages, Consumer<String> delta, Generation generation) throws IOException;
 }

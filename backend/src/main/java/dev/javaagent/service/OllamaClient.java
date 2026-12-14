@@ -53,7 +53,7 @@ public class OllamaClient implements ChatModel {
     @Override
     public boolean isReady() {
         try {
-            JsonObject result = exchange("/api/tags", null, 1500, "application/json",
+            JsonObject result = exchange(null, "/api/tags", null, 1500, "application/json",
                 input -> readObject(new String(JsonSupport.readBytes(input, 1024 * 1024), StandardCharsets.UTF_8)));
             if (!result.has("models") || !result.get("models").isJsonArray()) return false;
             String expected = model.substring(model.lastIndexOf('/') + 1).contains(":") ? model : model + ":latest";
@@ -67,22 +67,22 @@ public class OllamaClient implements ChatModel {
     }
 
     @Override
-    public String chat(List<ChatMessage> messages, Consumer<String> delta) throws IOException {
+    public String chat(List<ChatMessage> messages, Consumer<String> delta, Generation generation) throws IOException {
         boolean useCpu = cpuOnly;
         StringBuilder text = new StringBuilder();
         try {
-            generate(messages, useCpu, delta, text);
+            generate(generation, messages, useCpu, delta, text);
         } catch (OllamaHttpException error) {
             if (useCpu || text.length() > 0 || error.status != 500
                     || !error.getMessage().toLowerCase(Locale.ROOT).contains("device kernel image is invalid")) throw error;
             LoggerFactory.getLogger("agent.model").warn("Ollama CUDA 推理失败，正在尝试用 CPU 生成回答。");
-            generate(messages, true, delta, text);
+            generate(generation, messages, true, delta, text);
             cpuOnly = true;
         }
         return text.toString();
     }
 
-    private void generate(List<ChatMessage> messages, boolean useCpu, Consumer<String> delta, StringBuilder text)
+    private void generate(Generation generation, List<ChatMessage> messages, boolean useCpu, Consumer<String> delta, StringBuilder text)
             throws IOException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
@@ -94,7 +94,7 @@ public class OllamaClient implements ChatModel {
         if (useCpu) options.put("num_gpu", 0);
         body.put("options", options);
 
-        exchange("/api/chat", JsonSupport.GSON.toJson(body), chatTimeoutMillis, "application/x-ndjson", input -> {
+        exchange(generation, "/api/chat", JsonSupport.GSON.toJson(body), chatTimeoutMillis, "application/x-ndjson", input -> {
             BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
             String line;
             while ((line = reader.readLine()) != null) {
@@ -120,9 +120,10 @@ public class OllamaClient implements ChatModel {
         });
     }
 
-    private <T> T exchange(String path, String body, int timeout, String accept, ResponseReader<T> reader) throws IOException {
+    private <T> T exchange(Generation generation, String path, String body, int timeout, String accept, ResponseReader<T> reader) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) URI.create(baseUrl + path).toURL().openConnection();
         try {
+            if (generation != null) generation.attach(connection);
             connection.setConnectTimeout(2000);
             connection.setReadTimeout(timeout);
             connection.setInstanceFollowRedirects(false);

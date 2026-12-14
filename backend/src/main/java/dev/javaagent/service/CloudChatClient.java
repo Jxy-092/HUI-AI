@@ -59,7 +59,7 @@ public class CloudChatClient implements ChatModel {
     }
 
     @Override
-    public String chat(List<ChatMessage> messages, Consumer<String> delta) throws IOException {
+    public String chat(List<ChatMessage> messages, Consumer<String> delta, Generation generation) throws IOException {
         if (!isReady()) {
             String prefix = provider.toUpperCase(Locale.ROOT);
             throw new IOException(label + " 配置不完整。请检查 " + prefix + "_BASE_URL、" + prefix + "_MODEL 和 " + prefix + "_API_KEY。");
@@ -78,6 +78,7 @@ public class CloudChatClient implements ChatModel {
 
         HttpURLConnection connection = (HttpURLConnection) endpoint.toURL().openConnection();
         try {
+            generation.attach(connection);
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(10_000);
             connection.setReadTimeout(readTimeoutMillis);

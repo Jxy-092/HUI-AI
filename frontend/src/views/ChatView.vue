@@ -173,6 +173,20 @@ function retry(turn) {
     return generate(turn.question, turn);
 }
 
+async function stopAnswer() {
+    const pending = live.value;
+    if (!pending || pending.stopping) return;
+    pending.stopping = true;
+    if (!pending.streamId) return;
+    try {
+        await authenticatedJson("/api/chat/" + pending.streamId + "/stop", {});
+    } catch (error) {
+        if (live.value !== pending) return;
+        pending.stopping = false;
+        handleError(error);
+    }
+}
+
 async function generate(question, original = null) {
     if (status.value || !question) return;
     const session = current.value;
@@ -180,7 +194,7 @@ async function generate(question, original = null) {
     let finished = false;
     let streamedTurn = null;
 
-    live.value = {question, id: original?.id || requestId, text: "", started: Boolean(original)};
+    live.value = {question, id: original?.id || requestId, text: "", started: Boolean(original), stopping: false, streamId: null};
     if (!original) session.draft = "";
     notice.value = null;
     status.value = original ? "正在重新生成…" : "正在回答…";
@@ -193,6 +207,11 @@ async function generate(question, original = null) {
         await consume(response, event => {
             if (event.type === "start") {
                 live.value.started = true;
+                live.value.streamId = event.streamId;
+                if (live.value.stopping && event.streamId) {
+                    live.value.stopping = false;
+                    stopAnswer();
+                }
                 streamedTurn = event.turn;
                 session.id = event.conversation.id;
                 if (!original) session.turns.push(event.turn);
@@ -201,6 +220,7 @@ async function generate(question, original = null) {
                 live.value.text += event.content;
             } else if (event.type === "done" || event.type === "error") {
                 finished = true;
+                if (event.turn?.reply?.mode === "stopped") questionInput.value?.focus();
                 if (event.type === "error") notice.value = {message: event.message, error: true};
                 const turn = event.turn || {...streamedTurn, reply: event.answer || null};
                 if (original) {
@@ -331,8 +351,11 @@ function handleEnter(event) {
                 <textarea id="question" ref="questionInput" v-model="current.draft" rows="2" maxlength="2000"
                     :placeholder="activeType === 'java' ? '输入 Java 问题…' : '输入你的问题…'" required @keydown.enter="handleEnter"></textarea>
                 <div class="composer-footer">
-                    <span role="status">{{ status || "Enter 发送 · Shift + Enter 换行" }}</span>
-                    <button class="primary" type="submit" :disabled="Boolean(status)">发送 <span aria-hidden="true">↑</span></button>
+                    <span role="status">{{ live?.stopping ? "正在停止…" : status || "Enter 发送 · Shift + Enter 换行" }}</span>
+                    <button v-if="live" class="primary stop-answer" type="button" :disabled="live.stopping" @click="stopAnswer">
+                        <span aria-hidden="true">■</span> 停止回答
+                    </button>
+                    <button v-else class="primary" type="submit" :disabled="Boolean(status)">发送 <span aria-hidden="true">↑</span></button>
                 </div>
             </form>
         </main>

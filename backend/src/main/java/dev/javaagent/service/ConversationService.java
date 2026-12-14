@@ -176,7 +176,7 @@ public class ConversationService {
     }
 
     private static boolean includeInContext(ChatAnswer answer) {
-        return answer != null && !"unavailable".equals(answer.mode);
+        return answer != null && !"unavailable".equals(answer.mode) && !"stopped".equals(answer.mode);
     }
 
     private static Conversation conversation(String id, String type, String title, long createdAt, long updatedAt) {

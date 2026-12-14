@@ -7,6 +7,7 @@ import dev.javaagent.model.ChatAnswer;
 import dev.javaagent.model.UserAccount;
 import dev.javaagent.service.ConversationService;
 import dev.javaagent.service.JavaAssistant;
+import dev.javaagent.service.Generation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,11 +26,16 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 public class ChatController {
     private static final Logger LOG = LoggerFactory.getLogger(ChatController.class);
     private static final MediaType NDJSON = MediaType.parseMediaType("application/x-ndjson; charset=utf-8");
+
+    private final Map<String, Generation> active = new ConcurrentHashMap<>();
 
     @Autowired
     private ConversationService conversations;
@@ -37,11 +43,18 @@ public class ChatController {
     @Autowired
     private JavaAssistant assistant;
 
+    @PostMapping("/api/chat/{streamId}/stop")
+    public Map<String, Boolean> stop(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
+                                     @PathVariable("streamId") String streamId) {
+        Generation generation = active.get(user.id + ":" + ConversationService.id(streamId));
+        return Collections.singletonMap("stopped", generation != null && generation.stop());
+    }
+
     @PostMapping("/api/chat")
     public ResponseEntity<StreamingResponseBody> chat(@RequestAttribute(ApiInterceptor.ACCOUNT) UserAccount user,
                                                       HttpServletRequest request) throws IOException {
         ConversationService.Started started = conversations.begin(user.id, ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
-        return streamResponse(started, request);
+        return streamResponse(started, request, user.id);
     }
 
     @PostMapping("/api/conversations/{id}/turns/{turnId}/retry")
@@ -50,25 +63,38 @@ public class ChatController {
                                                        HttpServletRequest request) throws IOException {
         ConversationService.Started started = conversations.beginRetry(user.id, ConversationService.id(id),
             ConversationService.id(turnId), ApiBodies.read(request, ApiBodies.STANDARD_LIMIT));
-        return streamResponse(started, request);
+        return streamResponse(started, request, user.id);
     }
 
-    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started, HttpServletRequest request) {
+    private ResponseEntity<StreamingResponseBody> streamResponse(ConversationService.Started started, HttpServletRequest request, long userId) {
         return ResponseEntity.ok().contentType(NDJSON).header("X-Accel-Buffering", "no")
-            .body(output -> stream(started, output, request));
+            .body(output -> stream(started, output, request, userId));
     }
 
-    private void stream(ConversationService.Started started, OutputStream output, HttpServletRequest request) {
+    private void stream(ConversationService.Started started, OutputStream output, HttpServletRequest request, long userId) {
         StreamWriter writer = new StreamWriter();
         writer.output = output;
         writer.request = request;
-        writer.write("start", "conversation", started.conversation, "turn", started.turn);
         if (!started.created) {
+            writer.write("start", "conversation", started.conversation, "turn", started.turn);
             writer.write("done", "turn", started.turn, null, null);
             return;
         }
-        ChatAnswer answer = assistant.answer(started.turn.question, started.conversation.type, started.context,
-            content -> writer.write("delta", "content", content, null, null));
+        Generation generation = new Generation();
+        writer.streamId = UUID.randomUUID().toString();
+        String key = userId + ":" + writer.streamId;
+        active.put(key, generation);
+        ChatAnswer answer;
+        try {
+            writer.write("start", "conversation", started.conversation, "turn", started.turn);
+            answer = assistant.answer(started.turn.question, started.conversation.type, started.context,
+                generation, content -> writer.write("delta", "content", content, null, null));
+        } finally {
+            active.remove(key, generation);
+        }
+        if ("stopped".equals(answer.mode) && writer.open) {
+            request.setAttribute(ApiLogFilter.STREAM_RESULT, "STOPPED");
+        }
         if (answer.modelError != null && writer.open) {
             request.setAttribute(ApiLogFilter.STREAM_RESULT, "knowledge".equals(answer.mode) ? "KNOWLEDGE_FALLBACK" : "MODEL_ERROR");
         }
@@ -84,12 +110,14 @@ public class ChatController {
     private static final class StreamWriter {
         private OutputStream output;
         private HttpServletRequest request;
+        private String streamId;
         private boolean open = true;
 
         void write(String event, String key, Object value, String secondKey, Object secondValue) {
             if (!open) return;
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("type", event);
+            if ("start".equals(event) && streamId != null) data.put("streamId", streamId);
             data.put(key, value);
             if (secondKey != null) data.put(secondKey, secondValue);
             try {

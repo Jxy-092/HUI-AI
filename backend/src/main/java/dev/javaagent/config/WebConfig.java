@@ -23,11 +23,21 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Bean
     public ThreadPoolTaskExecutor chatExecutor() {
+        return streamExecutor("chat-stream-", 8);
+    }
+
+    @Bean
+    public ThreadPoolTaskExecutor modelExecutor() {
+        // Leave capacity for a new question while cancelled sockets are closing.
+        return streamExecutor("model-call-", 16);
+    }
+
+    private ThreadPoolTaskExecutor streamExecutor(String prefix, int limit) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(8);
+        executor.setMaxPoolSize(limit);
         executor.setQueueCapacity(0);
-        executor.setThreadNamePrefix("chat-stream-");
+        executor.setThreadNamePrefix(prefix);
         executor.setTaskDecorator(task -> {
             String traceId = MDC.get("traceId");
             return () -> {

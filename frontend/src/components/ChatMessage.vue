@@ -12,6 +12,7 @@ const labels = {java: "Java 助手", general: "通用助手"};
 const sources = computed(() => (props.reply?.sources || []).filter(source => source && /^https:\/\//.test(source.url)));
 const title = computed(() => {
     if (props.question) return "你";
+    if (props.reply?.mode === "stopped") return "已停止回答";
     if (props.reply?.mode === "knowledge") return "内置知识条目";
     if (props.reply?.mode === "unavailable") return "模型回答未完成";
     return props.reply && props.type === "java" && !sources.value.length ? "模型回答" : labels[props.type];

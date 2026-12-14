@@ -7,6 +7,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.core.task.TaskRejectedException;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import javax.annotation.Resource;
+import java.util.concurrent.CancellationException;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -40,7 +44,11 @@ public class JavaAssistant {
     @Autowired
     private ChatModel chatModel;
 
-    public ChatAnswer answer(String question, String assistantType, List<ChatMessage> history, Consumer<String> delta) {
+    @Resource
+    private ThreadPoolTaskExecutor modelExecutor;
+
+    public ChatAnswer answer(String question, String assistantType, List<ChatMessage> history,
+                             Generation generation, Consumer<String> delta) {
         boolean javaMode = "java".equals(assistantType);
         List<KnowledgeBase.Article> articles = javaMode ? knowledgeBase.search(question) : Collections.emptyList();
         if (javaMode && articles.isEmpty() && question.matches("(?s)^(那|再|继续|上面|刚才|它|能举|举个|详细|为什么|怎么用|有什么区别).*")) {
@@ -58,23 +66,27 @@ public class JavaAssistant {
         messages.addAll(history);
         messages.add(new ChatMessage("user", question));
 
-        StringBuilder partial = new StringBuilder();
         long start = System.nanoTime();
         try {
-            String reply = chatModel.chat(messages, chunk -> {
-                partial.append(chunk);
-                delta.accept(chunk);
-            });
+            String reply = generation.run(modelExecutor, () ->
+                chatModel.chat(messages, chunk -> generation.append(chunk, delta), generation));
             LOG.info("模型调用 provider={} model={} result=SUCCESS durationMs={}",
                 config.modelProvider(), config.model(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             return new ChatAnswer(reply, "model", sources, null);
+        } catch (CancellationException stopped) {
+            LOG.info("模型调用 provider={} model={} result=STOPPED durationMs={}",
+                config.modelProvider(), config.model(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+            return new ChatAnswer(generation.partialText(), "stopped", sources, null);
+        } catch (TaskRejectedException busy) {
+            return new ChatAnswer("模型繁忙，请稍后重试。", "unavailable", sources, "模型请求已达并发上限。");
         } catch (IOException error) {
             String modelError = error.getMessage() == null ? "调用模型时发生 I/O 错误。" : error.getMessage();
             LOG.warn("模型调用 provider={} model={} result=FAILED error={} durationMs={}",
                 config.modelProvider(), config.model(), error.getClass().getSimpleName(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
-            if (partial.length() > 0) {
-                return new ChatAnswer(partial.toString(), "unavailable", sources, modelError);
+            String partial = generation.partialText();
+            if (!partial.isEmpty()) {
+                return new ChatAnswer(partial, "unavailable", sources, modelError);
             }
             if (articles.isEmpty()) {
                 String answer = javaMode ? "本次问题没有匹配的内置资料，模型也未能生成答案。" : "模型未能生成答案。";
